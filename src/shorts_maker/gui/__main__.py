@@ -2,11 +2,14 @@
 
 from nicegui import ui, app
 import logging
+import os
+import secrets
 from collections import deque
 
 from shorts_maker.gui.pages import render_main_page
 from shorts_maker.utils.logger import setup_logging, get_logger
 from shorts_maker.utils.config import settings
+from shorts_maker.gui.runtime_info import initialize_runtime
 
 # --- Logging Setup ---
 setup_logging()
@@ -54,13 +57,18 @@ def main():
 
 def run():
     """Start the Studio server."""
+    initialize_runtime()
+    # Manual Studio actions are enabled unless review-only operation was explicitly configured.
+    if 'PAID_PRODUCTION_ENABLED' not in os.environ:
+        settings.paid_production_enabled = True
     ui.run(
         title="ShortsMaker Studio",
         favicon="🎬",
         dark=True,
-        reload=True,
+        reload=False,
+        host="127.0.0.1",
         port=8080,
-        storage_secret=settings.nicegui_storage_secret or "shortsmaker_secret_key_change_in_production"
+        storage_secret=settings.nicegui_storage_secret or secrets.token_urlsafe(32)
     )
 
 

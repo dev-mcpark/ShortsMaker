@@ -9,7 +9,7 @@ config/
 ├── .env.example          # 환경변수 템플릿 (이 파일을 복사하여 사용)
 ├── .env                  # 실제 환경변수 (Git 제외)
 ├── credentials/          # 인증 파일 폴더
-│   ├── service_account.json   # GCP 서비스 계정 (Veo/Imagen용)
+│   ├── service_account.json   # GCP 서비스 계정 (Veo/Gemini용)
 │   ├── client_secrets.json    # YouTube OAuth (선택)
 │   └── token.json             # YouTube 토큰 (자동 생성)
 └── README.md             # 이 파일
@@ -53,7 +53,7 @@ OPENAI_API_KEY="sk-proj-xxxxxxxxxxxxxxxx"
 
 ## 2. Google Cloud Platform (필수)
 
-**용도:** Veo (AI 영상 생성), Imagen (AI 이미지 생성)
+**용도:** Veo (AI 영상 생성), Gemini (AI 이미지 생성)
 
 ### 2-1. GCP 프로젝트 생성
 
@@ -69,7 +69,7 @@ OPENAI_API_KEY="sk-proj-xxxxxxxxxxxxxxxx"
 
 1. GCP Console에서 "APIs & Services" → "Library" 이동
 2. "Vertex AI API" 검색 후 활성화
-3. 결제 계정 연결 필요 (무료 크레딧 $300 제공)
+3. 이 프로젝트에 활성 결제 계정을 연결합니다. 무료 크레딧 적용 여부는 계정 상태와 [Google Cloud 공식 가격표](https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing)에서 확인하세요.
 
 ### 2-3. 서비스 계정 생성
 
@@ -87,8 +87,9 @@ mv ~/Downloads/my-project-xxxxx.json config/credentials/service_account.json
 ```
 
 ### 예상 비용
-- Veo: 영상 1개당 약 $0.05~0.15
-- Imagen: 이미지 1개당 약 $0.01~0.02
+- Veo 3.1 Fast (720p, 무음): 생성 영상 1초당 약 $0.08
+- Gemini 3.1 Flash Lite Image (1K): 계획용 보수 추정 이미지 1장당 $0.034
+- 현재 가격과 사용 가능 지역은 [Vertex AI 가격표](https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing)를 확인하세요.
 
 ---
 
@@ -130,18 +131,9 @@ mv ~/Downloads/my-project-xxxxx.json config/credentials/service_account.json
 
 ---
 
-## 4. Pixabay API (선택)
+## 4. BGM 파일
 
-**용도:** BGM 및 스톡 이미지 검색
-
-1. https://pixabay.com/api/docs/ 접속
-2. 회원가입 후 API Key 확인
-3. `.env`에 입력:
-   ```env
-   PIXABAY_API_KEY="your-pixabay-key"
-   ```
-
-> 미설정 시 `bgm/` 폴더의 기본 BGM이 사용됩니다.
+현재 Pixabay 연동은 없습니다. BGM은 로컬 `bgm/` 폴더에서 선택하며, 곡의 출처와 사용 조건을 기록한 `.license.json`이 필요합니다. 형식과 해시 확인 방법은 루트 [README.md](../README.md#music-for-a-reviewable-render)를 참고하세요. 기록이 없는 곡은 자동 제작에 사용되지 않습니다.
 
 ---
 
@@ -161,7 +153,6 @@ python -m shorts_maker.utils.config --validate
 
 📌 API Keys:
    OpenAI:   ✅ sk-proj-...xxxx
-   Pixabay:  ✅ 54133958...5463
 
 ☁️ Google Cloud:
    Project:  my-shorts-maker-12345
@@ -208,6 +199,11 @@ python -m shorts_maker.utils.config --validate
 ### "Vertex AI API not enabled" 오류
 - GCP Console에서 Vertex AI API 활성화 여부 확인
 - 결제 계정 연결 여부 확인
+
+### `BILLING_DISABLED` 오류
+- `GCP_PROJECT_ID`가 서비스 계정 JSON의 `project_id`와 같은 프로젝트인지 확인
+- 해당 프로젝트에 활성 결제 계정이 연결됐는지 Cloud Console에서 확인
+- 앱의 `MAX_VISUAL_COST_USD`는 사전 출력 추정 상한이며 실제 청구를 차단하는 계정 예산이 아닙니다. 별도의 Cloud Billing 예산과 알림도 설정하세요.
 
 ### YouTube 업로드 실패
 - `client_secrets.json` 파일 확인

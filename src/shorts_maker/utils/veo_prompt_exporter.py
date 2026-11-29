@@ -5,7 +5,9 @@ VEO 프롬프트 내보내기 유틸리티.
 업로드된 클립 파일을 관리합니다.
 """
 import json
+import os
 import re
+import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -13,8 +15,10 @@ from typing import Dict, List, Optional
 from shorts_maker.planner.models import ShortsScript, VideoScene
 from shorts_maker.utils.config import settings
 from shorts_maker.utils.logger import get_logger
+from shorts_maker.utils.media_validation import is_playable_video
 
 logger = get_logger(__name__)
+MAX_MANUAL_CLIP_BYTES = 500_000_000
 
 
 class VeoPromptExporter:
@@ -24,17 +28,66 @@ class VeoPromptExporter:
         """스크립트 ID 생성: 타임스탬프_제목(안전문자만)"""
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         safe_title = re.sub(r'[^\w\uAC00-\uD7A3]', '_', script.title)[:30]
-        return f"{timestamp}_{safe_title}"
+        return f"{timestamp}_{safe_title}_{uuid.uuid4().hex[:8]}"
 
     def get_clips_dir(self, script_id: str) -> Path:
         """해당 스크립트의 클립 저장 디렉토리 반환 및 생성"""
-        clips_dir = settings.clips_dir / script_id
+        clips_dir = self._clips_dir(script_id)
         clips_dir.mkdir(parents=True, exist_ok=True)
         return clips_dir
 
+    def _clips_dir(self, script_id: str) -> Path:
+        if not re.fullmatch(r"[\w-]{1,80}", script_id):
+            raise ValueError("유효하지 않은 스크립트 ID입니다.")
+        clips_dir = settings.clips_dir / script_id
+        if not clips_dir.resolve().is_relative_to(settings.clips_dir.resolve()):
+            raise ValueError('클립 작업 폴더가 출력 경계를 벗어났습니다.')
+        return clips_dir
+
+    def create_workspace(self, script: ShortsScript) -> str:
+        script_id = self.get_script_id(script)
+        directory = self.get_clips_dir(script_id)
+        (directory / 'workspace.json').write_text(json.dumps({
+            'schema_version': 1, 'script_id': script_id,
+            'script': script.model_dump(mode='json'),
+        }, ensure_ascii=False, indent=2), encoding='utf-8')
+        return script_id
+
+    def validate_workspace(self, script: ShortsScript, script_id: str) -> None:
+        path = self._clips_dir(script_id) / 'workspace.json'
+        if not path.resolve().is_relative_to(settings.clips_dir.resolve()):
+            raise ValueError('작업 기록이 출력 경계를 벗어났습니다.')
+        try:
+            record = json.loads(path.read_text(encoding='utf-8'))
+            if (not isinstance(record, dict) or type(record.get('schema_version')) is not int
+                    or record['schema_version'] != 1 or record.get('script_id') != script_id
+                    or record.get('script') != script.model_dump(mode='json')):
+                raise ValueError('현재 대본과 일치하는 작업 기록이 필요합니다.')
+        except (OSError, ValueError) as error:
+            raise ValueError('보유 영상 작업을 복원할 수 없습니다. 현재 대본과 작업 기록을 확인하세요.') from error
+        for scene in script.scenes:
+            self.get_clip_path(script_id, scene.scene_number)
+
+    def list_workspaces(self, script: ShortsScript) -> Dict[str, str]:
+        workspaces = []
+        for path in settings.clips_dir.glob('*/workspace.json'):
+            try:
+                script_id = path.parent.name
+                self.validate_workspace(script, script_id)
+                ready = sum(item['exists'] for item in self.get_scenes_status(script, script_id))
+                if ready:
+                    workspaces.append((path.parent.stat().st_mtime, script_id,
+                                       f'{script_id} · 연결 {ready}/{len(script.scenes)}장면'))
+            except (OSError, ValueError):
+                continue
+        return {script_id: label for _, script_id, label in sorted(workspaces, reverse=True)}
+
     def get_clip_path(self, script_id: str, scene_number: int) -> Path:
         """씬 번호에 해당하는 클립 파일 경로 반환"""
-        return self.get_clips_dir(script_id) / f"scene_{scene_number:02d}.mp4"
+        path = self.get_clips_dir(script_id) / f"scene_{scene_number:02d}.mp4"
+        if not path.resolve().is_relative_to(settings.clips_dir.resolve()):
+            raise ValueError('장면 파일이 클립 출력 경계를 벗어났습니다.')
+        return path
 
     def get_prompt_for_scene(self, scene: VideoScene) -> str:
         """씬의 VEO 프롬프트 조합: visual_description + motion_instruction"""
@@ -58,7 +111,7 @@ class VeoPromptExporter:
             result.append({
                 "scene_number": scene.scene_number,
                 "clip_path": str(clip_path),
-                "exists": clip_path.exists(),
+                "exists": clip_path.is_file(),
                 "prompt": self.get_prompt_for_scene(scene),
                 "visual_description": scene.visual_description,
                 "motion_instruction": scene.motion_instruction,
@@ -70,7 +123,7 @@ class VeoPromptExporter:
     def all_clips_ready(self, script: ShortsScript, script_id: str) -> bool:
         """모든 씬의 클립 파일이 존재하는지 확인"""
         return all(
-            self.get_clip_path(script_id, scene.scene_number).exists()
+            self.get_clip_path(script_id, scene.scene_number).is_file()
             for scene in script.scenes
         )
 
@@ -83,8 +136,17 @@ class VeoPromptExporter:
         Returns:
             저장된 파일의 Path
         """
+        if len(file_content) > MAX_MANUAL_CLIP_BYTES:
+            raise ValueError('장면 클립은 500 MB 이하로 선택하세요.')
         clip_path = self.get_clip_path(script_id, scene_number)
-        clip_path.write_bytes(file_content)
+        temp_path = clip_path.with_name(f'.{clip_path.stem}.{uuid.uuid4().hex}.tmp.mp4')
+        try:
+            temp_path.write_bytes(file_content)
+            if not is_playable_video(temp_path):
+                raise ValueError('업로드한 파일을 영상으로 재생할 수 없습니다. 기존 장면 파일은 유지됩니다.')
+            os.replace(temp_path, clip_path)
+        finally:
+            temp_path.unlink(missing_ok=True)
         logger.info(f"✅ 씬 {scene_number} 클립 저장: {clip_path}")
         return clip_path
 
@@ -114,8 +176,8 @@ class VeoPromptExporter:
                     "motion_instruction": scene.motion_instruction,
                     "aspect_ratio": "9:16",
                     "style_notes": (
-                        "Professional broadcast quality, 4K, no people, "
-                        "no presenter, background scene only"
+                        "Follow the scene's specified subjects, people, counts, setting and visual style. "
+                        "Preserve recurring identities and use the selected model's supported resolution."
                     ),
                 }
                 for scene in script.scenes

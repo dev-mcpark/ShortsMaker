@@ -2,6 +2,7 @@
 
 import json
 import trafilatura
+from trafilatura.settings import use_config
 from bs4 import BeautifulSoup
 from typing import Optional, List
 from shorts_maker.utils.logger import get_logger
@@ -23,6 +24,8 @@ class ContentExtractor:
     def __init__(self):
         self.logger = get_logger(__name__)
         self.timeout = 10  # HTTP 요청 타임아웃
+        self.download_config = use_config()
+        self.download_config.set("DEFAULT", "DOWNLOAD_TIMEOUT", str(self.timeout))
     
     def fetch_enhanced_article(self, url: str) -> Optional[ArticleContent]:
         """향상된 기사 추출 - 더 많은 정보 수집
@@ -36,7 +39,7 @@ class ContentExtractor:
         try:
             # 1. Download HTML
             self.logger.info(f"📥 Downloading article from: {url}")
-            downloaded = trafilatura.fetch_url(url)
+            downloaded = trafilatura.fetch_url(url, config=self.download_config)
             if not downloaded:
                 self.logger.warning(f"Failed to download URL: {url}")
                 return None
@@ -49,7 +52,7 @@ class ContentExtractor:
                 include_links=False,  # 링크는 별도로 추출
                 with_metadata=True,  # 메타데이터 포함
                 output_format='json',  # JSON 포맷으로 더 많은 정보
-                favor_recall=True  # 정밀도보다 재현율 우선 (더 많은 콘텐츠)
+                favor_precision=True  # 메뉴 문구가 본문 길이 기준을 채우지 않도록 본문 우선
             )
             
             if not text:
@@ -76,10 +79,14 @@ class ContentExtractor:
             # 4. ArticleContent 객체 생성
             main_text = trafilatura_data.get('text', '')
             word_count = len(main_text.split())
+            title = trafilatura_data.get('title', '')
+            if title == '보도자료' and soup.title:
+                # shortcut: cover the observed generic press-release title; expand for other publishers only with evidence.
+                title = soup.title.get_text(' ', strip=True).split('|', 1)[0].strip() or title
             
             content = ArticleContent(
                 url=url,
-                title=trafilatura_data.get('title', ''),
+                title=title,
                 main_text=main_text,
                 author=trafilatura_data.get('author'),
                 published_date=trafilatura_data.get('date'),
@@ -173,5 +180,4 @@ class ContentExtractor:
                 links.append(href)
         
         # 중복 제거 및 최대 5개
-        unique_links = list(set(links))
-        return unique_links[:5]
+        return list(dict.fromkeys(links))[:5]

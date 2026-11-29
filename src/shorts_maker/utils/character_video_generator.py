@@ -1,7 +1,7 @@
 """
-CharacterVideoGenerator - 캐릭터 이미지로부터 말하는 영상 생성
+CharacterVideoGenerator - 캐릭터 이미지로부터 말하는 듯한 무음 영상 생성
 
-캐릭터 이미지를 Veo에 입력하여 자연스럽게 말하는 영상을 생성합니다.
+캐릭터 이미지를 Veo에 입력하여 말하는 동작의 무음 영상을 생성합니다.
 한 번 생성한 영상은 assets 폴더에 저장하여 재사용합니다.
 
 사용법:
@@ -15,6 +15,7 @@ CharacterVideoGenerator - 캐릭터 이미지로부터 말하는 영상 생성
 import os
 import time
 import asyncio
+import mimetypes
 from typing import Optional
 from pathlib import Path
 
@@ -22,11 +23,14 @@ from google import genai
 from google.genai import types
 from shorts_maker.utils.logger import get_logger
 from shorts_maker.utils.config import settings
+from shorts_maker.utils.paid_gate import require_paid_production_enabled
+from shorts_maker.services.visual_cost import estimated_scene_cost
+from shorts_maker.services.google_budget import mark_google_result, reserve_google_output
 
 
 class CharacterVideoGenerator:
     """
-    캐릭터 이미지를 말하는 영상으로 변환하는 생성기
+    캐릭터 이미지를 말하는 동작의 무음 영상으로 변환하는 생성기
     """
 
     # 말하는 캐릭터를 위한 프롬프트 템플릿
@@ -68,7 +72,8 @@ class CharacterVideoGenerator:
             self.client = genai.Client(
                 vertexai=True,
                 project=self.project_id,
-                location=self.location
+                location=self.location,
+                http_options=types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=1)),
             )
             self.logger.info("✅ CharacterVideoGenerator initialized")
         except Exception as e:
@@ -84,7 +89,7 @@ class CharacterVideoGenerator:
         custom_prompt: Optional[str] = None,
     ) -> Optional[str]:
         """
-        캐릭터 이미지로부터 말하는 영상 생성
+        캐릭터 이미지로부터 말하는 동작의 무음 영상 생성
 
         Args:
             character_image_path: 캐릭터 이미지 경로
@@ -110,7 +115,7 @@ class CharacterVideoGenerator:
             output_path = str(settings.assets_dir / f"{input_name}_speaking.mp4")
 
         # 출력 디렉토리 생성
-        os.makedirs(os.path.dirname(output_path), exist_ok=True)
+        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
 
         # 프롬프트 선택
         prompt = custom_prompt or self.SPEAKING_PROMPTS.get(style, self.SPEAKING_PROMPTS["news_anchor"])
@@ -120,13 +125,16 @@ class CharacterVideoGenerator:
         self.logger.info(f"   Output: {output_path}")
 
         try:
+            mime_type = mimetypes.guess_type(character_image_path)[0]
+            if mime_type not in {"image/png", "image/jpeg"}:
+                raise ValueError("캐릭터 이미지는 PNG 또는 JPEG여야 합니다.")
             # 이미지 로드
             with open(character_image_path, "rb") as f:
                 image_bytes = f.read()
 
             image_input = types.Image(
                 image_bytes=image_bytes,
-                mime_type="image/png"
+                mime_type=mime_type
             )
 
             # Veo 모델로 영상 생성
@@ -139,7 +147,8 @@ class CharacterVideoGenerator:
                 model_id,
                 prompt,
                 image_input,
-                output_path
+                output_path,
+                duration_seconds,
             )
 
             if result and os.path.exists(output_path):
@@ -156,59 +165,51 @@ class CharacterVideoGenerator:
             self.logger.error(traceback.format_exc())
             return None
 
-    def _run_veo_generation(self, model_id: str, prompt: str, image_input, output_path: str) -> bool:
-        """Veo API 호출 (동기)"""
-        max_attempts = 3
+    def _run_veo_generation(self, model_id: str, prompt: str, image_input,
+                            output_path: str, duration_seconds: int) -> bool:
+        """Make one explicit Veo attempt; a new paid attempt needs a new call."""
+        require_paid_production_enabled()
+        if duration_seconds not in {4, 6, 8}:
+            raise ValueError("Veo 생성 길이는 4, 6, 8초 중 하나여야 합니다.")
+        reserve = estimated_scene_cost("video", model_id, duration_seconds)
+        if reserve > settings.max_visual_cost_usd:
+            raise ValueError(
+                f"예상 비주얼 비용 ${reserve:.3f}가 설정 상한 "
+                f"${settings.max_visual_cost_usd:.2f}를 초과합니다."
+            )
+        budget_request_id = reserve_google_output("video", model_id, duration_seconds)
+        status = "unknown"
+        try:
+            operation = self.client.models.generate_videos(
+                model=model_id,
+                prompt=prompt,
+                image=image_input,
+                config={"aspect_ratio": "9:16", "duration_seconds": duration_seconds,
+                        "resolution": "720p", "generate_audio": False}
+            )
 
-        for attempt in range(max_attempts):
-            try:
-                self.logger.info(f"   Generating (Attempt {attempt + 1}/{max_attempts})...")
-
-                operation = self.client.models.generate_videos(
-                    model=model_id,
-                    prompt=prompt,
-                    image=image_input,
-                    config={"aspect_ratio": "9:16"}
-                )
-
-                # 완료 대기
-                while not operation.done:
-                    time.sleep(10)
-                    operation = self.client.operations.get(operation)
-                    self.logger.debug("   Waiting...")
-
-                self.logger.info("   Done!")
-
-                response = operation.result
-                if response and response.generated_videos:
-                    response.generated_videos[0].video.save(output_path)
-                    return True
-                else:
-                    error_info = getattr(operation, 'error', 'Unknown Error')
-                    raise Exception(f"No video generated. Error: {error_info}")
-
-            except Exception as e:
-                err_str = str(e).lower()
-
-                if "internal error" in err_str or "500" in err_str:
-                    self.logger.warning(f"   ⚠️ Server error, retrying in 30s...")
-                    time.sleep(30)
-                    continue
-
-                if "violate" in err_str:
-                    self.logger.warning(f"   ⚠️ Safety violation, simplifying prompt...")
-                    prompt = (
-                        "Animate this character speaking naturally. "
-                        "Subtle movements, professional quality."
-                    )
-                    continue
-
-                self.logger.error(f"   ❌ Error: {e}")
-                if attempt == max_attempts - 1:
-                    return False
+            for _ in range(90):  # 최대 15분 대기
+                if operation.done:
+                    break
                 time.sleep(10)
+                operation = self.client.operations.get(operation)
+                self.logger.debug("   Waiting...")
+            if not operation.done:
+                raise TimeoutError("Veo generation did not finish within 15 minutes")
 
-        return False
+            response = operation.result
+            if response and response.generated_videos:
+                response.generated_videos[0].video.save(output_path)
+                status = "saved"
+                return True
+            error_info = getattr(operation, "error", "Unknown Error")
+            raise RuntimeError(f"No video generated. Error: {error_info}")
+        except Exception as error:
+            self.logger.error(f"   ❌ Veo generation failed: {error}")
+            return False
+        finally:
+            if not mark_google_result(budget_request_id, status):
+                self.logger.error("Google 예산 장부 상태 갱신 실패: 예약액은 유지됩니다.")
 
 
 async def main():
@@ -216,7 +217,7 @@ async def main():
     import argparse
 
     parser = argparse.ArgumentParser(
-        description="캐릭터 이미지로부터 말하는 영상 생성"
+        description="캐릭터 이미지로부터 말하는 동작의 무음 영상 생성"
     )
     parser.add_argument(
         "--input", "-i",

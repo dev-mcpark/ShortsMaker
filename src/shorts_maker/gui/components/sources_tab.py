@@ -1,8 +1,10 @@
 """RSS Sources 관리 탭 컴포넌트 - Google AI Studio 스타일 개편"""
 from nicegui import ui
 from typing import TYPE_CHECKING
+from types import SimpleNamespace
 
 from shorts_maker.gui.components.common.safe_ui import safe_notify, safe_refresh
+from shorts_maker.gui.components.common.source_access import load_source_catalog
 from shorts_maker.utils.source_manager import SourceManager
 from shorts_maker.utils.logger import get_logger
 
@@ -14,15 +16,47 @@ logger = get_logger(__name__)
 
 def render_sources_tab(state: 'AppState') -> None:
     """RSS Sources 탭 렌더링"""
-    source_manager = SourceManager()
+    with ui.column().classes('w-full gap-1') as catalog_notice:
+        source_manager, source_snapshot = load_source_catalog(SourceManager)
+    catalog_status = SimpleNamespace(available=source_manager is not None)
+
+    def reload_catalog():
+        nonlocal source_manager, source_snapshot
+        catalog_notice.clear()
+        with catalog_notice:
+            source_manager, source_snapshot = load_source_catalog(SourceManager)
+        catalog_status.available = source_manager is not None
+
+    def refresh_all(notify=True):
+        reload_catalog()
+        safe_refresh(sources_list)
+        safe_refresh(stats_card)
+        if notify:
+            safe_notify('RSS 소스 동기화 완료!' if catalog_status.available else
+                        'RSS 설정을 읽지 못했습니다. 원본 파일을 확인하세요.',
+                        type='info' if catalog_status.available else 'warning')
+
+    def modify(action, message):
+        if source_manager is None:
+            safe_notify('RSS 설정을 복구하고 목록을 새로고침한 뒤 변경하세요.', type='warning')
+            return False
+        try:
+            action()
+        except (OSError, ValueError) as error:
+            safe_notify(f'RSS 변경 실패: {error}', type='negative')
+            refresh_all(notify=False)
+            return False
+        refresh_all(notify=False)
+        safe_notify(message, type='positive')
+        return True
 
     # 와이드 2단 레이아웃
-    with ui.row().classes('w-full h-full gap-6 bg-slate-950 p-1'):
+    with ui.row().classes('w-full h-auto lg:h-full gap-6 flex flex-col lg:flex-row flex-nowrap bg-slate-950 p-1'):
 
         # =====================================================================
         # === 1. LEFT PANEL: FEED REGISTRATION & STATS (380px 고정폭) ===
         # =====================================================================
-        with ui.column().classes('w-96 min-w-[380px] gap-4 shrink-0'):
+        with ui.column().classes('w-full lg:w-96 gap-4 shrink-0'):
 
             # --- RSS 피드 추가 카드 ---
             with ui.card().classes('w-full p-0 bg-slate-900 border border-slate-800 rounded-xl overflow-hidden shadow-lg'):
@@ -35,14 +69,15 @@ def render_sources_tab(state: 'AppState') -> None:
                 with ui.column().classes('p-5 w-full gap-4'):
                     # Category 입력
                     with ui.column().classes('w-full gap-1'):
-                        ui.label('연동 카테고리').classes('text-[10px] text-slate-500 font-bold uppercase tracking-widest')
+                        ui.label('연동 카테고리').classes('text-[10px] text-slate-400 font-bold uppercase tracking-widest')
                         cat_input = ui.input(
+                            '카테고리',
                             placeholder='예: Technology, AI, 경제, 세계 뉴스'
                         ).props('outlined dense dark').classes('w-full text-xs')
 
                     # 퀵 카테고리 추천 버튼
                     with ui.column().classes('w-full gap-1.5'):
-                        ui.label('자주 쓰는 키워드 선택').classes('text-[10px] text-slate-500 font-bold')
+                        ui.label('자주 쓰는 키워드 선택').classes('text-[10px] text-slate-400 font-bold')
                         with ui.row().classes('w-full flex-wrap gap-2'):
                             quick_cats = ['Technology', 'AI', 'Business', 'Science', 'World']
                             for qcat in quick_cats:
@@ -54,36 +89,39 @@ def render_sources_tab(state: 'AppState') -> None:
 
                     # URL 입력
                     with ui.column().classes('w-full gap-1'):
-                        ui.label('RSS 피드 XML 주소').classes('text-[10px] text-slate-500 font-bold uppercase tracking-widest')
+                        ui.label('RSS 피드 XML 주소').classes('text-[10px] text-slate-400 font-bold uppercase tracking-widest')
                         url_input = ui.input(
+                            'RSS 피드 URL',
                             placeholder='https://example.com/rss.xml'
                         ).props('outlined dense dark').classes('w-full text-xs')
 
                     # 추가 실행 버튼
                     def add_feed():
-                        if not cat_input.value:
+                        if not (cat_input.value or '').strip():
                             safe_notify('카테고리를 입력해주십시오.', type='warning')
                             return
                         if not url_input.value:
                             safe_notify('RSS 피드 URL 주소를 입력해주십시오.', type='warning')
                             return
 
-                        source_manager.add_source(cat_input.value, url_input.value)
-                        safe_notify(f"✅ RSS 소스 추가 성공: {cat_input.value}", type='positive')
-                        safe_refresh(sources_list)
-                        safe_refresh(stats_card)
+                        if not modify(lambda: source_manager.add_source(cat_input.value.strip(), url_input.value.strip()),
+                                      f'RSS 소스 추가 성공: {cat_input.value}'):
+                            return
                         cat_input.value = ""
                         url_input.value = ""
 
                     ui.button(
                         'RSS 소스 추가',
                         on_click=add_feed
-                    ).classes('w-full font-bold text-xs py-2 bg-gradient-to-r from-violet-600 to-indigo-600').props('unelevated icon=add')
+                    ).classes('w-full font-bold text-xs py-2 bg-gradient-to-r from-violet-600 to-indigo-600').props('color=purple-9 unelevated icon=add').bind_enabled_from(catalog_status, 'available')
 
             # --- RSS 통계 상황판 ---
             @ui.refreshable
             def stats_card():
-                sources = source_manager.load_sources()
+                if not catalog_status.available:
+                    ui.label('RSS 설정을 읽을 수 없어 통계를 확인하지 못했습니다.').classes('text-amber-200')
+                    return
+                sources = source_snapshot
                 total_cats = len(sources)
                 total_feeds = sum(len(urls) for urls in sources.values())
 
@@ -96,14 +134,14 @@ def render_sources_tab(state: 'AppState') -> None:
                         # 카테고리 수
                         with ui.column().classes('items-center gap-1'):
                             ui.label(str(total_cats)).classes('text-2xl font-bold text-white font-mono')
-                            ui.label('카테고리').classes('text-[10px] text-slate-500 font-semibold uppercase')
+                            ui.label('카테고리').classes('text-[10px] text-slate-400 font-semibold uppercase')
 
                         ui.element('div').classes('w-px h-10 bg-slate-800')
 
                         # 피드 주소 수
                         with ui.column().classes('items-center gap-1'):
                             ui.label(str(total_feeds)).classes('text-2xl font-bold text-violet-400 font-mono')
-                            ui.label('피드 소스').classes('text-[10px] text-slate-500 font-semibold uppercase')
+                            ui.label('피드 소스').classes('text-[10px] text-slate-400 font-semibold uppercase')
 
             stats_card()
 
@@ -111,7 +149,7 @@ def render_sources_tab(state: 'AppState') -> None:
             with ui.card().classes('w-full p-5 bg-slate-900/60 border border-slate-800/80 rounded-xl'):
                 with ui.row().classes('items-center gap-2 mb-3'):
                     ui.icon('star', size='xs').classes('text-violet-400')
-                    ui.label('검증된 추천 피드').classes('text-xs font-bold text-slate-400 uppercase tracking-widest')
+                    ui.label('추천 피드 예시').classes('text-xs font-bold text-slate-400 uppercase tracking-widest')
 
                 recommended = [
                     ('Technology', 'TechCrunch', 'https://techcrunch.com/feed/'),
@@ -125,25 +163,22 @@ def render_sources_tab(state: 'AppState') -> None:
                     ):
                         with ui.column().classes('gap-0.5 overflow-hidden'):
                             ui.label(name).classes('text-xs text-white font-semibold')
-                            ui.label(cat).classes('text-[10px] text-slate-500')
+                            ui.label(cat).classes('text-[10px] text-slate-400')
 
                         def make_add_rec_fn(c=cat, u=url, n=name):
                             def add_recommended():
-                                source_manager.add_source(c, u)
-                                safe_notify(f"✅ 추가 완료: {n}", type='positive')
-                                safe_refresh(sources_list)
-                                safe_refresh(stats_card)
+                                modify(lambda: source_manager.add_source(c, u), f'추가 완료: {n}')
                             return add_recommended
 
                         ui.button(
                             icon='add',
                             on_click=make_add_rec_fn()
-                        ).props('flat round size=xs color=violet').classes('bg-slate-800/80')
+                        ).props(f'flat round size=xs color=violet aria-label="{name} 피드 추가"').classes('bg-slate-800/80').bind_enabled_from(catalog_status, 'available')
 
         # =====================================================================
         # === 2. RIGHT PANEL: ACTIVE SOURCE LIST (가변폭) ===
         # =====================================================================
-        with ui.column().classes('flex-grow gap-4'):
+        with ui.column().classes('w-full lg:w-auto lg:flex-grow min-w-0 gap-4'):
 
             with ui.card().classes('w-full p-0 bg-slate-900 border border-slate-800 rounded-xl overflow-hidden shadow-lg flex-grow flex flex-col'):
                 # 헤더 바
@@ -153,27 +188,25 @@ def render_sources_tab(state: 'AppState') -> None:
                         ui.label('활성화된 RSS 소스 라이브러리').classes('text-sm font-bold text-white tracking-wide')
 
                     # 새로고침 버튼
-                    def refresh_all():
-                        safe_refresh(sources_list)
-                        safe_refresh(stats_card)
-                        safe_notify('🔄 RSS 소스 동기화 완료!', type='info')
-
-                    ui.button(icon='refresh', on_click=refresh_all).props('flat round color=violet size=sm').classes('bg-slate-800/80')
+                    ui.button(icon='refresh', on_click=lambda: refresh_all()).props('flat round color=violet size=sm aria-label="RSS 목록 새로고침"').classes('bg-slate-800/80')
 
                 # 소스 피드 리스트 바디
                 @ui.refreshable
                 def sources_list():
-                    sources = source_manager.load_sources()
+                    if not catalog_status.available:
+                        ui.label('원본 RSS 설정을 복구한 뒤 목록을 새로고침하세요.').classes('text-amber-200')
+                        return
+                    sources = source_snapshot
 
                     if not sources:
                         with ui.element('div').classes('w-full py-20 flex-grow flex items-center justify-center'):
                             with ui.column().classes('items-center gap-4'):
                                 ui.icon('rss_feed', size='xl').classes('text-slate-700 animate-pulse')
-                                ui.label('등록된 RSS 소스가 없습니다').classes('text-base font-bold text-slate-500')
-                                ui.label('좌측 추가 패널이나 추천 피드에서 첫 RSS 연동을 시작하십시오.').classes('text-xs text-slate-600')
+                                ui.label('등록된 RSS 소스가 없습니다').classes('text-base font-bold text-slate-400')
+                                ui.label('좌측 추가 패널이나 추천 피드에서 첫 RSS 연동을 시작하십시오.').classes('text-xs text-slate-400')
                         return
 
-                    with ui.scroll_area().classes('w-full flex-grow max-h-[560px]'):
+                    with ui.element('div').classes('w-full min-w-0 overflow-y-auto max-h-[560px]'):
                         with ui.column().classes('p-5 gap-4 w-full'):
                             for category, urls in sources.items():
                                 # 카테고리별 디렉토리 카드
@@ -190,16 +223,23 @@ def render_sources_tab(state: 'AppState') -> None:
                                         # 카테고리 전체 삭제 버튼
                                         def make_del_cat_fn(c=category):
                                             def delete_category():
-                                                source_manager.remove_category(c)
-                                                safe_notify(f"🗑️ 카테고리 삭제됨: {c}", type='warning')
-                                                safe_refresh(sources_list)
-                                                safe_refresh(stats_card)
+                                                with ui.dialog() as dialog, ui.card():
+                                                    ui.label(f'{c} 카테고리와 모든 피드를 삭제할까요?')
+                                                    with ui.row():
+                                                        ui.button('취소', on_click=dialog.close)
+
+                                                        def confirm():
+                                                            if modify(lambda: source_manager.remove_category(c), f'카테고리 삭제됨: {c}'):
+                                                                dialog.close()
+
+                                                        ui.button('삭제', on_click=confirm).props('color=red')
+                                                dialog.open()
                                             return delete_category
 
                                         ui.button(
                                             icon='delete',
                                             on_click=make_del_cat_fn()
-                                        ).props('flat round size=xs color=red').classes('bg-slate-900/50')
+                                        ).props('flat round size=xs color=red aria-label="카테고리 삭제"').classes('bg-slate-900/50')
 
                                     # 등록된 피드 주소록 목록
                                     with ui.column().classes('p-3 w-full gap-2 bg-slate-900/20'):
@@ -207,22 +247,19 @@ def render_sources_tab(state: 'AppState') -> None:
                                             with ui.row().classes(
                                                 'w-full items-center justify-between p-2.5 bg-slate-950/40 border border-slate-800/60 hover:bg-slate-900/60 rounded-lg no-wrap transition-colors duration-200'
                                             ):
-                                                with ui.row().classes('items-center gap-2 overflow-hidden flex-grow mr-4'):
-                                                    ui.icon('link', size='xs').classes('text-slate-500 shrink-0')
+                                                with ui.row().classes('items-center gap-2 overflow-hidden flex-grow min-w-0 flex-nowrap mr-4'):
+                                                    ui.icon('link', size='xs').classes('text-slate-400 shrink-0')
                                                     # 긴 URL 말줄임표 처리
                                                     ui.label(url).classes('text-xs text-slate-400 truncate font-mono')
 
                                                 def make_rem_feed_fn(c=category, u=url):
                                                     def remove_feed():
-                                                        source_manager.remove_source(c, u)
-                                                        safe_notify('RSS 피드 매핑 제거됨', type='info')
-                                                        safe_refresh(sources_list)
-                                                        safe_refresh(stats_card)
+                                                        modify(lambda: source_manager.remove_source(c, u), 'RSS 피드 매핑 제거됨')
                                                     return remove_feed
 
                                                 ui.button(
                                                     icon='close',
                                                     on_click=make_rem_feed_fn()
-                                                ).props('flat round size=xs color=gray').classes('bg-slate-900/50 hover:bg-rose-950/20 shrink-0')
+                                                ).props('flat round size=xs color=gray aria-label="RSS 피드 삭제"').classes('bg-slate-900/50 hover:bg-rose-950/20 shrink-0')
 
                 sources_list()

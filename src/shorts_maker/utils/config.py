@@ -11,6 +11,8 @@ ShortsMaker 중앙 설정 관리 모듈.
 2. 프로젝트 루트 (하위 호환)
 """
 import os
+import math
+import re
 import sys
 from pathlib import Path
 from typing import Optional
@@ -20,6 +22,9 @@ from dotenv import load_dotenv
 # 프로젝트 루트 경로 탐지
 def _find_project_root() -> Path:
     """pyproject.toml 또는 .git이 있는 프로젝트 루트 탐색"""
+    source_root = Path(__file__).resolve().parents[3]
+    if (source_root / "pyproject.toml").exists():
+        return source_root
     current = Path.cwd()
     for parent in [current] + list(current.parents):
         if (parent / "pyproject.toml").exists() or (parent / ".git").exists():
@@ -59,7 +64,6 @@ class Settings:
     openai_api_key: str = field(default_factory=lambda: os.getenv("OPENAI_API_KEY", ""))
     gcp_project_id: str = field(default_factory=lambda: os.getenv("GCP_PROJECT_ID", ""))
     gcp_location: str = field(default_factory=lambda: os.getenv("GCP_LOCATION", "us-central1"))
-    pixabay_api_key: str = field(default_factory=lambda: os.getenv("PIXABAY_API_KEY", ""))
 
     # Character Assets
     character_image_path: Path = field(
@@ -71,10 +75,39 @@ class Settings:
 
     # Model IDs
     veo_model_id: str = field(default_factory=lambda: os.getenv("VEO_MODEL_ID", "veo-3.1-fast-generate-001"))
-    imagen_model_id: str = "imagen-3.0-generate-001"
+    image_model_id: str = field(default_factory=lambda: os.getenv("IMAGE_MODEL_ID", "gemini-3.1-flash-lite-image"))
+    veo_duration_seconds: int = field(default_factory=lambda: int(os.getenv("VEO_DURATION_SECONDS", "8")))
+    hybrid_veo_duration_seconds: int = field(default_factory=lambda: int(os.getenv("HYBRID_VEO_DURATION_SECONDS", "6")))
+    max_visual_cost_usd: float = field(default_factory=lambda: float(os.getenv("MAX_VISUAL_COST_USD", "1.0")))
+    google_monthly_budget_krw: Optional[int] = field(
+        default_factory=lambda: int(os.environ["GOOGLE_MONTHLY_BUDGET_KRW"])
+        if "GOOGLE_MONTHLY_BUDGET_KRW" in os.environ else None
+    )
+    google_budget_month: str = field(default_factory=lambda: os.getenv("GOOGLE_BUDGET_MONTH", ""))
+    google_budget_opening_krw: Optional[int] = field(
+        default_factory=lambda: int(os.environ["GOOGLE_BUDGET_OPENING_KRW"])
+        if "GOOGLE_BUDGET_OPENING_KRW" in os.environ else None
+    )
+    google_usd_krw_rate: Optional[int] = field(
+        default_factory=lambda: int(os.environ["GOOGLE_USD_KRW_RESERVE_RATE"])
+        if "GOOGLE_USD_KRW_RESERVE_RATE" in os.environ else None
+    )
+    openai_monthly_budget_usd: Optional[float] = field(
+        default_factory=lambda: float(os.environ["OPENAI_MONTHLY_BUDGET_USD"])
+        if "OPENAI_MONTHLY_BUDGET_USD" in os.environ else None
+    )
+    openai_budget_month: str = field(default_factory=lambda: os.getenv("OPENAI_BUDGET_MONTH", ""))
+    openai_budget_opening_usd: Optional[float] = field(
+        default_factory=lambda: float(os.environ["OPENAI_BUDGET_OPENING_USD"])
+        if "OPENAI_BUDGET_OPENING_USD" in os.environ else None
+    )
+    paid_production_enabled: bool = field(
+        default_factory=lambda: os.getenv("PAID_PRODUCTION_ENABLED", "false").strip().lower()
+        in {"true", "1", "yes"}
+    )
 
     # Generation Mode
-    generation_mode: str = field(default_factory=lambda: os.getenv("GENERATION_MODE", "video"))
+    generation_mode: str = field(default_factory=lambda: os.getenv("GENERATION_MODE", "hybrid"))
 
     # Credential Paths (자동 탐색)
     service_account_path: Path = field(default_factory=lambda: _find_credential_file("service_account.json"))
@@ -111,10 +144,6 @@ class Settings:
     max_topic_retries: int = 5
     max_api_retries: int = 3
 
-    # TTS Settings
-    tts_model: str = "tts-1"
-    default_voice: str = "alloy"
-
     # NiceGUI Settings
     nicegui_storage_secret: str = field(
         default_factory=lambda: os.getenv("NICEGUI_STORAGE_SECRET", "")
@@ -122,6 +151,28 @@ class Settings:
 
     def __post_init__(self):
         """디렉토리 자동 생성 및 환경변수 설정"""
+        if self.generation_mode not in {"hybrid", "image", "video"}:
+            raise ValueError("GENERATION_MODE는 hybrid, image, video 중 하나여야 합니다.")
+        if self.veo_duration_seconds not in {4, 6, 8} or self.hybrid_veo_duration_seconds not in {4, 6, 8}:
+            raise ValueError("Veo 생성 길이는 4, 6, 8초 중 하나여야 합니다.")
+        if not math.isfinite(self.max_visual_cost_usd) or self.max_visual_cost_usd < 0:
+            raise ValueError("MAX_VISUAL_COST_USD는 0 이상의 유한한 숫자여야 합니다.")
+        if self.google_monthly_budget_krw is not None:
+            if (self.google_monthly_budget_krw <= 0
+                    or self.google_budget_opening_krw is None
+                    or self.google_budget_opening_krw < 0
+                    or self.google_usd_krw_rate is None
+                    or self.google_usd_krw_rate <= 0
+                    or not re.fullmatch(r"\d{4}-(?:0[1-9]|1[0-2])", self.google_budget_month)):
+                raise ValueError("Google 월 예산에는 양의 한도·환산값, 0 이상 기초 사용액, YYYY-MM 월이 필요합니다.")
+        if self.openai_monthly_budget_usd is not None:
+            if (not math.isfinite(self.openai_monthly_budget_usd)
+                    or self.openai_monthly_budget_usd <= 0
+                    or self.openai_budget_opening_usd is None
+                    or not math.isfinite(self.openai_budget_opening_usd)
+                    or self.openai_budget_opening_usd < 0
+                    or not re.fullmatch(r"\d{4}-(?:0[1-9]|1[0-2])", self.openai_budget_month)):
+                raise ValueError("OpenAI 월 예산에는 양의 달러 한도, 0 이상 기초 사용액, YYYY-MM 월이 필요합니다.")
         # 디렉토리 생성
         for dir_path in [self.temp_dir, self.output_dir, self.scripts_dir,
                          self.clips_dir, self.bgm_dir, self.logs_dir,
@@ -189,18 +240,12 @@ class Settings:
         else:
             print("   OpenAI:   ❌ Not set")
 
-        if self.pixabay_api_key:
-            masked = self.pixabay_api_key[:10] + "..." + self.pixabay_api_key[-4:]
-            print(f"   Pixabay:  ✅ {masked}")
-        else:
-            print("   Pixabay:  ⚠️  Not set (optional)")
-        print()
-
         # Google Cloud
         print("☁️  Google Cloud:")
         print(f"   Project:  {self.gcp_project_id or '❌ Not set'}")
         print(f"   Location: {self.gcp_location}")
         print(f"   Veo:      {self.veo_model_id}")
+        print(f"   Image:    {self.image_model_id}")
         print()
 
         # Credentials
