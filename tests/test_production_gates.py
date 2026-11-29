@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -890,8 +891,10 @@ class ProductionGateTests(unittest.TestCase):
             report.write_text(json.dumps(original), encoding="utf-8")
             service = ProductionService()
 
-            async def send(*args):
+            async def send(staged_path, _metadata):
                 output.write_bytes(b"replaced while request was pending")
+                self.assertNotEqual(Path(staged_path), output)
+                self.assertEqual(Path(staged_path).read_bytes(), b"reviewed cut")
                 report.write_text(json.dumps({
                     **original, "video_sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
                 }), encoding="utf-8")
@@ -908,6 +911,38 @@ class ProductionGateTests(unittest.TestCase):
             again = asyncio.run(service.upload_to_youtube(str(output), {"title": "Example"}))
             self.assertFalse(again.success)
             service._uploader.upload.assert_awaited_once()
+
+    def test_delayed_legacy_upload_does_not_overwrite_a_completed_id_or_submit_again(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "output.mp4"
+            output.write_bytes(b"reviewed video")
+            report = output.with_suffix(".production.json")
+            report.write_text(json.dumps({"video_path": str(output), "quality_passed": True}))
+            delayed, first = ProductionService(), ProductionService()
+            delayed._uploader = SimpleNamespace(upload=AsyncMock(return_value="duplicate-id"))
+            first._uploader = SimpleNamespace(upload=AsyncMock(return_value="first-id"))
+            reached, release = threading.Event(), threading.Event()
+
+            def check(_path):
+                if not reached.is_set():
+                    reached.set()
+                    self.assertTrue(release.wait(5))
+
+            async def run():
+                wait = asyncio.create_task(delayed.upload_to_youtube(str(output), {"title": "Delayed"}))
+                try:
+                    self.assertTrue(await asyncio.to_thread(reached.wait, 5))
+                    result = await first.upload_to_youtube(str(output), {"title": "First"})
+                    self.assertTrue(result.success, result.error)
+                finally:
+                    release.set()
+                return await wait
+
+            with patch("shorts_maker.services.production_service.check_video_quality", side_effect=check):
+                asyncio.run(run())
+            delayed._uploader.upload.assert_not_awaited()
+            self.assertEqual(json.loads(report.read_text())["youtube_id"], "first-id")
+            self.assertFalse(output.with_suffix(".upload-pending.json").exists())
 
     @patch("shorts_maker.services.production_service.check_video_quality")
     def test_invalid_upload_metadata_stops_before_claim_or_provider(self, _check):

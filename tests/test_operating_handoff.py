@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from threading import Event
 from datetime import datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -502,6 +503,32 @@ class OperatingHandoffTests(unittest.TestCase):
             db.execute('DELETE FROM requests WHERE id=?', (old,))
         with self.assertRaisesRegex(ValueError, '사라졌습니다'):
             episode_environment(record)
+
+    def test_running_episode_cannot_reserve_against_a_new_provider_month(self):
+        record = self.queued_episode()
+        env, _ = episode_environment(record)
+        october = '2026-10'
+        november = '2026-11'
+        with patch.object(openai_budget, '_period', return_value=november):
+            openai_budget.record_openai_opening(november, Decimal('0'), 'verified fixture')
+        with patch.object(google_budget, '_period', return_value=november):
+            google_budget.record_google_opening(november, 0, 'verified fixture')
+        with patch.dict(os.environ, env), patch.object(settings, 'openai_monthly_budget_usd',
+                float(env['OPENAI_MONTHLY_BUDGET_USD'])), patch.object(settings, 'google_monthly_budget_krw',
+                int(env['GOOGLE_MONTHLY_BUDGET_KRW'])):
+            self.assertEqual(env['SHORTSMAKER_OPENAI_BUDGET_PERIOD'], october)
+            self.assertEqual(env['SHORTSMAKER_GOOGLE_BUDGET_PERIOD'], october)
+            openai_budget._reserve('fixture', Decimal('.29'))
+            with patch.object(openai_budget, '_period', return_value=november):
+                with self.assertRaisesRegex(openai_budget.OpenAIBudgetExceeded, '기준 월이 바뀌었습니다'):
+                    openai_budget._reserve('fixture', Decimal('.25'))
+                google_budget.reserve_google_output('video', 'veo-3.1-lite-generate-001', 8)
+            with patch.object(google_budget, '_period', return_value=november):
+                with self.assertRaisesRegex(RuntimeError, '기준 월이 바뀌었습니다'):
+                    google_budget.reserve_google_output('video', 'veo-3.1-lite-generate-001', 8)
+        _, status = episode_environment(record)
+        self.assertEqual(status['openai_remaining_usd'], .01)
+        self.assertEqual(status['google_new_reserved_krw'], 480)
 
     def test_explicit_cap_extension_preserves_spend_and_future_default(self):
         record = self.queued_episode()

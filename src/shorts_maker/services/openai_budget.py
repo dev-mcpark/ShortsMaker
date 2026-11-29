@@ -35,6 +35,10 @@ class OpenAIBudgetExceeded(RuntimeError):
     """A request cannot be reserved against the configured monthly limit."""
 
 
+class SpeechNotSubmitted(OpenAIBudgetExceeded):
+    """The first speech reservation failed before any provider attempt."""
+
+
 class OpenAIMonthOpeningRequired(OpenAIBudgetExceeded, MonthOpeningRequired):
     """The existing ledger has no opening for this provider month."""
 
@@ -44,7 +48,11 @@ def _period() -> str:
 
 
 def _configured_period() -> str | None:
-    return _period() if settings.openai_monthly_budget_usd is not None else None
+    period = _period() if settings.openai_monthly_budget_usd is not None else None
+    scoped_period = os.getenv('SHORTSMAKER_OPENAI_BUDGET_PERIOD')
+    if scoped_period is not None and scoped_period != period:
+        raise OpenAIBudgetExceeded('OPENAI_BUDGET_EXCEEDED: 제작 중 OpenAI 기준 월이 바뀌었습니다. 같은 회차의 잔여액을 다시 확인하세요.')
+    return period
 
 
 def _micro_usd(amount: Decimal) -> int:

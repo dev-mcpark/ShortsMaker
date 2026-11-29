@@ -1328,6 +1328,14 @@ Save a separate local receipt when the editor explicitly confirms the current sc
 
 A finished cut can cross a provider month without another generation request. Let the fixed scoped upload command run with the generation switch off and visual cap zero, using the same episode marker and typed receipt as other Studio actions. Verify the source against the current script along with the existing file digest. Studio's explicit action, authentication, upload evidence, duplicate prevention, attachment and owner adoption retain their existing boundaries. Generation requests still require current ledger openings.
 
+## 2026-11-29 — Protect the reviewed cut and active episode at dispatch
+
+Copy the selected MP4 to private staging and verify those exact bytes before submission. After acquiring the exclusive upload claim, re-read the original report before recording a legacy hash or sending the staged cut. A known pre-submission failure permits removing that attempt's claim. An uncertain result keeps it for reconciliation.
+
+Pin Google and OpenAI to the respective verified calendar months used to calculate a scoped worker's ceilings. Reject a reservation when its provider month changes. A subsequent checked run recalculates the current-month ceilings from the same cumulative episode baseline. Revert a narration checkpoint only for a known denial of the first reservation before any speech submission.
+
+Serialize schedule creation and deletion with the existing SQLite transition lock. Reject a waiting script only if the displayed schedule is current and no unresolved operation or saved private upload needs the existing recovery path. A rejected script stays in history.
+
 ## 2026-11-27 — Keep a complete local edit inside its episode
 
 When all current scene numbers have connected clips and the selected narration supplies every scene, use a fixed local-only edit through the existing episode launcher. The child requires provider calls disabled, a zero visual cap, and media paths within outputs. It runs the normal editor and technical checks. Keep the schedule, script review, execution marker and typed receipt checks so the edited file can be found again in the same episode. A paid request still needs current ledger checks, and uploading remains a separate action.

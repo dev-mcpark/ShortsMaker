@@ -254,17 +254,19 @@ class ScheduleManager:
             schedule['interval_anchor_at'] = created_at
 
         # 저장
-        schedules = self.load_schedules()
-        schedules.append(schedule)
-        self.save_schedules(schedules)
+        with self._review_transition_lock():
+            schedules = self.load_schedules()
+            schedules.append(schedule)
+            self.save_schedules(schedules)
 
         # 스케줄러에 등록
         if self._scheduler_running and enabled:
             try:
                 self._register_job(schedule)
             except Exception:
-                self.update_schedule(schedule['id'], {'enabled': False,
-                                                      'last_result': 'registration_failed'})
+                with self._review_transition_lock():
+                    self.update_schedule(schedule['id'], {'enabled': False,
+                                                          'last_result': 'registration_failed'})
                 raise
 
         self.logger.info(f"Created schedule: {name} at {time}")
@@ -353,22 +355,20 @@ class ScheduleManager:
         Returns:
             삭제 성공 여부
         """
-        schedules = self.load_schedules()
-        original_count = len(schedules)
-        for schedule in schedules:
-            if (schedule['id'] == schedule_id and schedule.get('last_result') in {
-                    'operator_pending', 'run_in_progress', 'script_review_pending', 'private_review_deferred'}):
+        with self._review_transition_lock():
+            schedules = self.load_schedules()
+            current = next((row for row in schedules if row['id'] == schedule_id), None)
+            if current is None:
+                self.logger.warning(f"Schedule not found for deletion: {schedule_id}")
+                return False
+            if current.get('last_result') in {
+                    'operator_pending', 'run_in_progress', 'script_review_pending', 'private_review_deferred'}:
                 raise ValueError('미해결 제작 회차는 삭제할 수 없습니다. 결과·검토를 먼저 정리하세요.')
-        schedules = [s for s in schedules if s['id'] != schedule_id]
-
-        if len(schedules) < original_count:
+            schedules = [row for row in schedules if row['id'] != schedule_id]
             self.save_schedules(schedules)
-            self._unregister_job(schedule_id)
-            self.logger.info(f"Deleted schedule: {schedule_id}")
-            return True
-
-        self.logger.warning(f"Schedule not found for deletion: {schedule_id}")
-        return False
+        self._unregister_job(schedule_id)
+        self.logger.info(f"Deleted schedule: {schedule_id}")
+        return True
 
     def toggle_schedule(self, schedule_id: str) -> Optional[bool]:
         """
@@ -392,20 +392,54 @@ class ScheduleManager:
             new_state = not schedule.get('enabled', True)
             return self.update_schedule(schedule_id, {'enabled': new_state}) is not None and new_state
 
-    def reject_pending_script(self, schedule_id: str) -> Optional[Dict[str, Any]]:
+    def reject_pending_script(self, schedule_id: str, *,
+                              expected_schedule_sha256: str | None = None) -> Optional[Dict[str, Any]]:
         """Leave a reviewed-out script in history and resume only RSS discovery."""
+        from shorts_maker.services.operating_budget import episode_path
+        from shorts_maker.services.operating_status import schedule_sha256
+        from shorts_maker.services.production_service import script_sha256
+
         with self._review_transition_lock():
             schedule = self.get_schedule(schedule_id)
             if schedule is None:
                 return None
+            if expected_schedule_sha256 is not None and schedule_sha256(schedule) != expected_schedule_sha256:
+                raise ValueError('회차가 바뀌었습니다. 현재 각본을 다시 확인하세요.')
             if schedule.get('last_result') != 'script_review_pending' or schedule.get('enabled'):
                 raise ValueError("제외할 검토 대기 각본이 없습니다.")
             if schedule.get('last_youtube_id'):
                 raise ValueError("비공개 완성본이 연결된 회차는 각본 제외로 재개할 수 없습니다. 완성본을 검토하세요.")
+            if episode_id := schedule.get('last_episode_id'):
+                pending = episode_path(episode_id).with_suffix('.operation.pending.json')
+                if pending.exists() or pending.is_symlink():
+                    raise ValueError('이전 회차 실행 결과를 먼저 대조하세요.')
+                if schedule.get('review_operator') == 'agent':
+                    from shorts_maker.services.episode_review_recovery import recovered_review_copies
+                    if recovered_review_copies(self, schedule):
+                        raise ValueError('이 회차의 저장된 비공개 검토본을 먼저 연결하고 검토하세요.')
+            if isinstance(schedule.get('last_script'), dict):
+                self._require_no_pending_upload(script_sha256(schedule['last_script']))
             return self.update_schedule(schedule_id, {
                 'last_result': 'script_rejected',
                 'enabled': not bool(schedule.get('direct_url')),
             })
+
+    @staticmethod
+    def _require_no_pending_upload(script_hash: str) -> None:
+        from shorts_maker.utils.config import settings
+
+        for marker in settings.output_dir.glob('*.upload-pending.json'):
+            report = marker.with_name(marker.name.removesuffix('.upload-pending.json') + '.production.json')
+            try:
+                if report.is_symlink() or not report.resolve().is_relative_to(settings.output_dir.resolve()):
+                    raise ValueError('invalid upload record path')
+                info = json.loads(report.read_text(encoding='utf-8'))
+                if not isinstance(info, dict):
+                    raise ValueError('invalid upload record')
+            except (OSError, ValueError, TypeError) as error:
+                raise ValueError('미확인 업로드 기록을 먼저 대조하세요. 현재 각본은 유지됩니다.') from error
+            if info.get('script_sha256') == script_hash:
+                raise ValueError('이 각본의 업로드 결과를 먼저 대조하세요.')
 
     @contextmanager
     def _review_transition_lock(self):
@@ -574,18 +608,7 @@ class ScheduleManager:
             replacement_hash = script_sha256(replacement)
             if original_hash == replacement_hash:
                 return schedule
-            for marker in settings.output_dir.glob('*.upload-pending.json'):
-                report = marker.with_name(marker.name.removesuffix('.upload-pending.json') + '.production.json')
-                try:
-                    if report.is_symlink() or not report.resolve().is_relative_to(settings.output_dir.resolve()):
-                        raise ValueError('invalid upload record path')
-                    info = json.loads(report.read_text(encoding='utf-8'))
-                    if not isinstance(info, dict):
-                        raise ValueError('invalid upload record')
-                except (OSError, ValueError, TypeError) as error:
-                    raise ValueError('미확인 업로드 기록을 먼저 대조하세요. 현재 각본은 유지됩니다.') from error
-                if info.get('script_sha256') == original_hash:
-                    raise ValueError('이 각본의 업로드 결과를 먼저 대조하세요.')
+            self._require_no_pending_upload(original_hash)
             history = validated_revisions(schedule['last_script'], schedule.get('script_revisions', []))
             stored = save_script_copy(script, settings.output_dir / 'evaluation' / 'scheduled_script_revisions')
             previous_path = schedule.get('last_script_path')

@@ -10,6 +10,7 @@ import math
 import os
 import re
 import shutil
+import tempfile
 import time
 import uuid
 from datetime import datetime, timezone
@@ -1068,6 +1069,7 @@ class ProductionService:
         Returns:
             ProductionResult 객체
         """
+        staging = None
         try:
             self._start_phase(ProductionPhase.UPLOADING)
             self._update_progress(ProductionPhase.UPLOADING, 0, "YouTube 업로드 시작...")
@@ -1090,8 +1092,11 @@ class ProductionService:
             except (OSError, ValueError, TypeError, UnicodeError) as error:
                 return self._failed_result(f"제작 기록 확인 실패: {error}", video_path=video_path)
 
-            await asyncio.to_thread(check_video_quality, video_path)
-            current_hash = await asyncio.to_thread(self._video_hash, video_path)
+            staging = tempfile.TemporaryDirectory(prefix='shortsmaker-private-upload-')
+            staged_video = str(Path(staging.name) / 'reviewed.mp4')
+            await asyncio.to_thread(shutil.copyfile, video_path, staged_video)
+            await asyncio.to_thread(check_video_quality, staged_video)
+            current_hash = await asyncio.to_thread(self._video_hash, staged_video)
             recorded_hash = report.get("video_sha256")
             if expected_video_sha256 is not None and (
                 current_hash != expected_video_sha256 or recorded_hash != expected_video_sha256
@@ -1126,12 +1131,6 @@ class ProductionService:
                    for url in source_urls):
                 return self._failed_result("설명에 제작 기록의 모든 출처 URL을 포함하세요.",
                                            video_path=video_path)
-            if not recorded_hash:
-                report["video_sha256"] = current_hash
-                if not await asyncio.to_thread(self._write_report, video_path, report):
-                    return self._failed_result("영상 해시를 제작 기록에 저장하지 못했습니다.",
-                                               video_path=video_path)
-
             try:
                 pending_path = await asyncio.to_thread(
                     self._claim_upload, video_path, current_hash, upload_body,
@@ -1139,9 +1138,27 @@ class ProductionService:
             except FileExistsError:
                 return self._failed_result("이전 업로드 결과가 확인되지 않았습니다. YouTube Studio에서 확인하세요.",
                                            video_path=video_path)
-            uploader = self._get_uploader()
             try:
-                video_id = await uploader.upload(video_path, metadata)
+                # The earlier snapshot may predate a completed upload by another window.
+                latest_report = json.loads(report_path.read_text(encoding="utf-8"))
+                if (latest_report != report or report.get("uploaded_at_utc") or report.get("youtube_upload_request")
+                        or await asyncio.to_thread(self._video_hash, video_path) != current_hash):
+                    raise ValueError("완성본이나 업로드 기록을 다시 확인하세요.")
+                if not recorded_hash:
+                    report["video_sha256"] = current_hash
+                    if not await asyncio.to_thread(self._write_report, video_path, report):
+                        raise ValueError("영상 해시를 제작 기록에 저장하지 못했습니다.")
+                uploader = self._get_uploader()
+            except (OSError, ValueError, TypeError, UnicodeError) as error:
+                pending_path.unlink()
+                return self._failed_result(str(error), video_path=video_path)
+            try:
+                send = asyncio.create_task(uploader.upload(staged_video, metadata))
+                try:
+                    video_id = await asyncio.shield(send)
+                except asyncio.CancelledError:
+                    await asyncio.gather(send, return_exceptions=True)
+                    raise
             except YouTubeAuthRequired as error:
                 try:
                     pending_path.unlink()
@@ -1180,6 +1197,9 @@ class ProductionService:
         except Exception as e:
             self.logger.error(f"YouTube 업로드 오류: {e}")
             return self._failed_result(str(e), video_path=video_path)
+        finally:
+            if staging is not None:
+                staging.cleanup()
 
     async def full_pipeline(
         self,

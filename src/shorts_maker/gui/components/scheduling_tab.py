@@ -18,6 +18,7 @@ from shorts_maker.gui.components.review_continuation import (
 from shorts_maker.gui.components.queue_host_panel import render_queue_host_panel
 from shorts_maker.gui.components.scheduled_run_view import STOP_GUIDANCE
 from shorts_maker.gui.components.scheduled_script_history import render_script_history_browser
+from shorts_maker.services.operating_status import schedule_sha256
 from shorts_maker.services.scheduled_script_history import current_revision_copy
 from shorts_maker.planner.models import ShortsScript
 from shorts_maker.utils.scheduler import INTERVAL_WEEKS, ScheduleManager
@@ -469,7 +470,7 @@ def render_scheduling_tab(state: 'AppState', open_workspace: Callable[[], None] 
                                                 safe_refresh(schedule_list)
                                                 safe_refresh(history_list)
 
-                                            def reject_pending_script(sid=schedule['id']):
+                                            def reject_pending_script(sid=schedule['id'], expected=schedule_sha256(schedule)):
                                                 with ui.dialog() as dialog, ui.card():
                                                     ui.label('이 각본을 제외하고 다음 소재를 찾을까요?')
                                                     ui.label('RSS 일정은 다음 예약 시 다시 기획합니다. 직접 URL 일정은 중지 상태로 남습니다.').classes(
@@ -479,7 +480,8 @@ def render_scheduling_tab(state: 'AppState', open_workspace: Callable[[], None] 
 
                                                         def confirm_rejection():
                                                             try:
-                                                                schedule_manager.reject_pending_script(sid)
+                                                                schedule_manager.reject_pending_script(
+                                                                    sid, expected_schedule_sha256=expected)
                                                                 dialog.close()
                                                                 safe_refresh(schedule_list)
                                                                 safe_refresh(history_list)

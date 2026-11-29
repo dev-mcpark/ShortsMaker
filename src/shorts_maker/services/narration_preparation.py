@@ -14,7 +14,7 @@ from decimal import Decimal, ROUND_CEILING
 from typing import Callable
 
 from shorts_maker.editor.video_editor import VideoEditor
-from shorts_maker.services.openai_budget import check_openai_speech_budget
+from shorts_maker.services.openai_budget import SpeechNotSubmitted, check_openai_speech_budget
 from shorts_maker.services.openai_models import require_model_active
 from shorts_maker.services.prepared_narration import speech_identity
 from shorts_maker.planner.models import ShortsScript
@@ -200,11 +200,19 @@ async def prepare(script_path: Path, output_dir: Path, voice: str, max_cost_usd:
                 text_sha256 = _hash(scene.script_text.encode("utf-8"))
                 if state == "missing":
                     manifest["scenes"][key] = {"text_sha256": text_sha256, "status": "pending"}
+                    previous_total = manifest["reserved_usd_total"]
                     manifest["reserved_usd_total"] += scene_reserve(scene)
                     _save_manifest(output_dir / "narration.json", manifest)
-                    generated = await editor._generate_tts(
-                        scene.script_text, scene.scene_number, voice, source_url=script.source_url,
-                    )
+                    try:
+                        generated = await editor._generate_tts(
+                            scene.script_text, scene.scene_number, voice, source_url=script.source_url,
+                        )
+                    except SpeechNotSubmitted:
+                        # An initial budget denial is conclusive; a failed retry is not.
+                        del manifest["scenes"][key]
+                        manifest["reserved_usd_total"] = previous_total
+                        _save_manifest(output_dir / "narration.json", manifest)
+                        raise
                     partial = output_dir / f"scene_{key}.part.mp3"
                     try:
                         shutil.copyfile(generated, partial)

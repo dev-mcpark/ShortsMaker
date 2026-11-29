@@ -77,7 +77,7 @@ class EpisodeWorkspaceTests(IsolatedAsyncioTestCase):
         env, _ = episode_environment(self.record)
         self.enterContext(patch.dict(os.environ, env))
         for key, value in env.items():
-            if key == 'SHORTSMAKER_EPISODE_ID':
+            if key.startswith('SHORTSMAKER_'):
                 continue
             name = {'GOOGLE_USD_KRW_RESERVE_RATE': 'google_usd_krw_rate'}.get(key, key.lower())
             old = getattr(settings, name)

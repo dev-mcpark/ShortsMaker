@@ -41,7 +41,11 @@ def _reserve_krw(estimated_usd: float, *, usd_krw_rate: float | None = None) -> 
 
 
 def _budget_period() -> str | None:
-    return _period() if settings.google_monthly_budget_krw is not None else None
+    period = _period() if settings.google_monthly_budget_krw is not None else None
+    scoped_period = os.getenv('SHORTSMAKER_GOOGLE_BUDGET_PERIOD')
+    if scoped_period is not None and scoped_period != period:
+        raise RuntimeError('GOOGLE_BUDGET_EXCEEDED: 제작 중 Google 기준 월이 바뀌었습니다. 같은 회차의 잔여액을 다시 확인하세요.')
+    return period
 
 
 def _database_path():

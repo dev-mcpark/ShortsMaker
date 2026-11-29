@@ -382,6 +382,37 @@ class ReviewContinuationTests(unittest.TestCase):
         self.assertEqual(rejected['last_result'],'script_rejected')
         self.assertNotIn('accepted_at',rejected)
 
+    def test_unknown_execution_and_stale_script_dialog_block_rejection(self):
+        sid = self.schedule['id']
+        current = self.manager.update_schedule(sid, {'last_youtube_id': None, 'last_video_path': None})
+        pending = self.episode.with_suffix('.operation.pending.json')
+        pending.write_text('{}')
+        before = self.manager.filename.read_bytes()
+        with self.assertRaisesRegex(ValueError, '실행 결과를 먼저 대조'):
+            self.manager.reject_pending_script(sid, expected_schedule_sha256=schedule_sha256(current))
+        self.assertEqual(self.manager.filename.read_bytes(), before)
+        self.assertEqual(pending.read_text(), '{}')
+        pending.unlink()
+        updated = self.manager.update_schedule(sid, {'last_script': {**current['last_script'], 'title': 'New revision'}})
+        with self.assertRaisesRegex(ValueError, '회차가 바뀌었습니다'):
+            self.manager.reject_pending_script(sid, expected_schedule_sha256=schedule_sha256(current))
+        self.assertEqual(self.manager.get_schedule(sid), updated)
+
+    def test_schedule_creation_and_deletion_share_the_queue_transition_lock(self):
+        row = self.manager.create_schedule('다른 일정', '18:00')
+        before = self.manager.filename.read_bytes()
+        db = sqlite3.connect(self.manager.filename.with_name(self.manager.filename.name+'.lock.sqlite3'), isolation_level=None)
+        try:
+            db.execute('BEGIN EXCLUSIVE')
+            with self.assertRaisesRegex(ValueError, '다른 회차'):
+                self.manager.create_schedule('새 일정', '17:00')
+            with self.assertRaisesRegex(ValueError, '다른 회차'):
+                self.manager.delete_schedule(row['id'])
+        finally:
+            db.close()
+        self.assertEqual(self.manager.filename.read_bytes(), before)
+        self.assertTrue(self.manager.delete_schedule(row['id']))
+
     def test_broken_pending_links_block_preview_attachment_acceptance_and_continuation(self):
         markers=[self.episode.with_suffix('.operation.pending.json'),self.video.with_suffix('.upload-pending.json')]
         before=self.manager.filename.read_bytes()

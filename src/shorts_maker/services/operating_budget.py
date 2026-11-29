@@ -251,6 +251,8 @@ def episode_environment(record: dict) -> tuple[dict[str, str], dict]:
         'SHORTSMAKER_EPISODE_ID': record['id'], 'PAID_PRODUCTION_ENABLED': 'true',
         'GOOGLE_MONTHLY_BUDGET_KRW': str(google_ceiling),
         'OPENAI_MONTHLY_BUDGET_USD': str(openai_ceiling),
+        'SHORTSMAKER_GOOGLE_BUDGET_PERIOD': google['period'],
+        'SHORTSMAKER_OPENAI_BUDGET_PERIOD': openai['period'],
         'VEO_MODEL_ID': episode_video_spec('video')[0], 'VEO_DURATION_SECONDS': str(episode_video_spec('video')[1]),
         'HYBRID_VEO_DURATION_SECONDS': str(episode_video_spec('hybrid')[1]),
         'GOOGLE_USD_KRW_RESERVE_RATE': str(rate),

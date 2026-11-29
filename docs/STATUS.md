@@ -1,6 +1,6 @@
 # Current status
 
-Updated: 2026-11-28. This file owns the active milestone and known limits. Code and tests remain the final evidence.
+Updated: 2026-11-29. This file owns the active milestone and known limits. Code and tests remain the final evidence.
 
 ## Goal and milestones
 
@@ -44,6 +44,8 @@ The November 18 slot produced the Namdaemun review copy, which the owner publish
 | 5. Sustainable publishing and iterative development | First scheduled copy needs improvement after owner review; chat-model comparison/access and billed allocation open; no accepted recurring series | Meet the initial product and operational acceptance above: a usable deployed app and three consecutive accepted private-upload cycles within approved budgets, with evidence-based improvements, verification, and shared handoff after each cycle. Code repairs are allowed and tracked. Continue recurring operations after setup validation. |
 
 ## Current evidence and limits
+
+- **2026-11-29 integration review for main.** Reproduced a cross-month reservation overrun in a scoped worker, two upload races after review, and schedule writes or script rejection that could discard a current handoff. The fixes pin each provider month, explicitly clear a speech checkpoint only if the first reservation was denied before submission, transmit a verified copy of the reviewed video, and re-read the production report while holding the upload claim. Schedule creation and deletion share the existing transition lock. Rejection checks the shown schedule and the episode's pending or recoverable upload evidence. All 846 offline tests passed with 82% coverage and no HTTP transport attempts. The wheel, source distribution, dependency lock and Ruff undefined-name checks passed. A 390px isolated Studio uploaded a mock private review copy while keeping the copied schedule, episode, ledgers and media unchanged. Production deployment and the December appointment are separate verification steps.
 
 - **2026-11-28 deliver a finished review copy across a generation budget rollover.** The scoped launcher previously stopped before upload when Google and OpenAI lacked current openings, even for an already rendered cut. The typed private-upload worker now runs with generation disabled and a zero visual cap, retaining the episode lock, source and exact cut checks, private request and result record. The regression exercised a playable MP4 through the real scope launcher and worker with only YouTube submission simulated. In 390px isolated Studio, a Namdaemun cut copy produced one simulated private ID with unchanged copied schedule, episode and ledgers, disabled another submission, then attached through the normal app flow and stayed in whole-video review. The real files, ledgers and schedule stayed unchanged. All 841 offline tests passed with zero HTTP attempts. Live deployment and authentication or upload on an eligible episode remain open. [Private QA evidence](../outputs/evaluation/studio_upload_rollover_20261128/review.json).
 

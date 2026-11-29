@@ -17,6 +17,7 @@ from shorts_maker.editor.video_editor import VideoEditor
 from shorts_maker.gui.components import narration_prepare
 from shorts_maker.gui.state.app_state import AppState
 from shorts_maker.services import narration_preparation as preparation
+from shorts_maker.services.openai_budget import SpeechNotSubmitted
 from shorts_maker.services.prepared_narration import narration_paths, retain_narration_set
 from shorts_maker.services.production_service import ProductionService
 from shorts_maker.utils.config import settings
@@ -83,6 +84,19 @@ class NarrationPreparationTests(unittest.IsolatedAsyncioTestCase):
             self.script, request_budget_usd=next_quote['additional_request_reserve_usd'])
         self.assertEqual(self.tts.await_count, 2)
         self.assertEqual(manifest.parent.joinpath('scene_1.mp3').read_bytes(), first)
+
+    async def test_budget_refusal_before_first_submission_remains_retryable(self):
+        quote = preparation.plan_narration(self.script, 'nova')
+        self.tts.side_effect = [str(self.audio), SpeechNotSubmitted('month changed')]
+        service = ProductionService(editor_options={'tts_voice': 'nova'})
+        with self.assertRaisesRegex(SpeechNotSubmitted, 'month changed'):
+            await service.prepare_narration(self.script, request_budget_usd=.02)
+        next_quote = preparation.plan_narration(self.script, 'nova')
+        self.assertEqual(next_quote['missing_scenes'], [2])
+        self.assertEqual(json.loads(Path(quote['manifest_path']).read_text())['scenes']['1']['status'], 'complete')
+        self.tts.side_effect = None
+        await service.prepare_narration(self.script, request_budget_usd=.02)
+        self.assertEqual(self.tts.await_count, 3)
 
     async def partial_voice(self):
         service = ProductionService(editor_options={'tts_voice': 'nova'})

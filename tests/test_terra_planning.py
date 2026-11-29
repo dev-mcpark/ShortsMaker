@@ -104,4 +104,3 @@ class TerraPlanningTests(unittest.TestCase):
         self.assertIn('Do not list cabin, capacity, route and fare', writer_prompt)
         self.assertIn('aim for no more than 5 scenes', writer_prompt)
         self.assertIn('visual_discontinuity', requests[2]['messages'][0]['content'])
-
