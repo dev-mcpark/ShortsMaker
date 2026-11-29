@@ -70,6 +70,14 @@ class ProductionGateTests(unittest.TestCase):
         openai_budget.start()
         self.addCleanup(openai_budget.stop)
 
+    def test_optional_google_budget_does_not_require_an_exchange_rate(self):
+        from shorts_maker.services.google_budget import check_google_budget
+
+        with patch.object(settings, "google_usd_krw_rate", None), patch(
+                "shorts_maker.services.google_budget._connect_existing") as connect:
+            check_google_budget(0.24)
+        connect.assert_not_called()
+
     def test_prepared_narration_manifest_rejects_wrong_script_or_file(self):
         script = sample_script()
         script.scenes = script.scenes[:1]
@@ -1165,7 +1173,8 @@ class ProductionGateTests(unittest.TestCase):
             _check.assert_not_called()
 
     def test_narration_duration_limit_and_audio_reuse(self):
-        with tempfile.TemporaryDirectory() as directory, patch.object(settings, 'output_dir', Path(directory)):
+        with tempfile.TemporaryDirectory() as directory, patch.object(settings, 'output_dir', Path(directory)), patch.object(
+                settings, 'openai_api_key', 'offline-test'):
             source = Path(directory) / 'tone.mp3'
             source.write_bytes(b'fixture speech')
             editor = VideoEditor(bgm_volume=0)

@@ -746,7 +746,13 @@ class OperatingHandoffTests(unittest.TestCase):
                    'assert settings.google_usd_krw_rate == 2000; '
                    'assert settings.paid_production_enabled; '
                    'assert settings.veo_model_id == "veo-3.1-lite-generate-001"']
-        with patch.dict(os.environ, {'GOOGLE_USD_KRW_RESERVE_RATE': '1000'}):
+        with patch.dict(os.environ, {
+            'GOOGLE_BUDGET_MONTH': '2026-10',
+            'GOOGLE_BUDGET_OPENING_KRW': '3000',
+            'GOOGLE_USD_KRW_RESERVE_RATE': '1000',
+            'OPENAI_BUDGET_MONTH': '2026-10',
+            'OPENAI_BUDGET_OPENING_USD': '0.2',
+        }):
             self.assertEqual(run_scoped(self.manager, self.schedule['id'], command), 0)
         self.assertFalse(settings.paid_production_enabled)
         self.assertEqual(episode_environment(record)[1]['google_new_reserved_krw'], 0)

@@ -123,11 +123,11 @@ def google_batch_reservation_krw(estimated_usd: float, request_count: int, *,
 
 def check_google_budget(estimated_usd: float, request_count: int = 1) -> None:
     """Preflight a batch before narration; each actual request reserves atomically later."""
-    amount = google_batch_reservation_krw(estimated_usd, request_count)
-    if not amount:
-        return
     period = _budget_period()
     if period is None:
+        return
+    amount = google_batch_reservation_krw(estimated_usd, request_count)
+    if not amount:
         return
     try:
         with closing(_connect_existing()) as db:
