@@ -141,6 +141,52 @@ class QueueHostPanelTests(unittest.IsolatedAsyncioTestCase):
         core.loop = asyncio.get_running_loop()
         self.addCleanup(setattr, core, 'loop', previous)
 
+    async def test_studio_and_queue_clocks_register_and_dispatch_only_their_own_schedules(self):
+        with TemporaryDirectory() as folder:
+            path = str(Path(folder) / 'schedules.json')
+            studio = ScheduleManager(path)
+            queue = ScheduleManager(path, queue_only=True)
+            agent = studio.create_schedule('주간 제작 검토', '10:06', frequency='Every Week')
+            studio.update_schedule(agent['id'], {
+                'review_operator': 'agent', 'first_run_at': '2099-01-01T10:06:00',
+            })
+            direct = studio.create_schedule('Studio 직접 제작', '00:01')
+
+            def registered(manager):
+                return {row['id'] for row in manager.get_next_run_times()}
+
+            try:
+                studio.start_scheduler()
+                queue.start_scheduler()
+                self.assertEqual(registered(studio), {direct['id']})
+                self.assertEqual(registered(queue), {agent['id']})
+
+                added = queue.create_schedule('새 직접 제작 일정', '00:01')
+                self.assertEqual(registered(queue), {agent['id']})
+                queue.update_schedule(added['id'], {'enabled': False})
+                queue.update_schedule(added['id'], {'enabled': True})
+                studio.sync_jobs()
+                self.assertEqual(registered(queue), {agent['id']})
+                self.assertEqual(registered(studio), {direct['id'], added['id']})
+
+                storage = ScheduleManager(path)
+                due_at = datetime.now(ZoneInfo('Asia/Seoul')).replace(tzinfo=None) - timedelta(days=1)
+                due = storage.update_schedule(agent['id'], {'first_run_at': due_at.isoformat()})
+                before = studio.filename.read_bytes()
+                await studio.queue_overdue()
+                await studio._execute_pipeline(due)
+                self.assertEqual(studio.filename.read_bytes(), before)
+
+                await queue.queue_overdue()
+                queued = queue.get_schedule(agent['id'])
+                self.assertEqual(queued['last_result'], 'operator_pending')
+                self.assertEqual(queued['run_count'], 1)
+                self.assertEqual(queue.get_schedule(direct['id'])['run_count'], 0)
+            finally:
+                studio.stop_scheduler()
+                queue.stop_scheduler()
+                await asyncio.sleep(0)
+
     async def test_clock_loop_syncs_external_changes_and_status_io_failure_does_not_stop_clock(self):
         with TemporaryDirectory() as folder:
             manager = ScheduleManager(str(Path(folder) / 'schedules.json'), queue_only=True)

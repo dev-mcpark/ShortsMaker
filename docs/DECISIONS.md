@@ -1336,6 +1336,10 @@ Pin Google and OpenAI to the respective verified calendar months used to calcula
 
 Serialize schedule creation and deletion with the existing SQLite transition lock. Reject a waiting script only if the displayed schedule is current and no unresolved operation or saved private upload needs the existing recovery path. A rejected script stays in history.
 
+## 2026-11-30 — Give each schedule to its designated clock
+
+Register and synchronize agent schedules only in the queue-only host. Register Studio direct schedules only in Studio's own clock. Recheck the current schedule's ownership and enabled state after taking the existing execution lock so a stale callback cannot dispatch another clock's work. Only the queue-only clock scans overdue agent slots. Explicit episode planning keeps its existing admission and worker.
+
 ## 2026-11-27 — Keep a complete local edit inside its episode
 
 When all current scene numbers have connected clips and the selected narration supplies every scene, use a fixed local-only edit through the existing episode launcher. The child requires provider calls disabled, a zero visual cap, and media paths within outputs. It runs the normal editor and technical checks. Keep the schedule, script review, execution marker and typed receipt checks so the edited file can be found again in the same episode. A paid request still needs current ledger checks, and uploading remains a separate action.

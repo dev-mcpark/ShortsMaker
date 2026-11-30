@@ -1,5 +1,7 @@
 # Project map
 
+`ScheduleManager` applies the same clock ownership rule when registering, synchronizing and dispatching jobs. Studio's local clock handles direct schedules. The separate queue-only clock registers and recovers agent handoffs. Explicit operator planning retains its scoped worker path. `test_queue_host_status.py` exercises both clocks against the same temporary schedule store.
+
 `scheduled_planning.py` reports both providers' current-month blockers before offering a planning confirmation. The pending operator panel exposes the shared, explicit YouTube connection controls so account checks can be completed from the same screen.
 
 `operating_budget.episode_new_visual_plan` adds first-frame reservations for the default video scenes. The planning confirmation uses its bounded estimate, and the scoped scheduler uses the same calculation to give the writer a scene-count preference. Per-scene production checks own the actual reserve.
