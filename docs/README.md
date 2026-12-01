@@ -36,6 +36,8 @@ The typed scoped upload action opens the existing episode and runs with paid gen
 
 `services/monthly_opening.py` stores confirmed provider-month openings in the existing Google and OpenAI reservation databases. Both provider guards read this record within the normal budget and reservation path. `budget_panel.py` offers explicit input when a readable ledger lacks a confirmed current-month opening. `test_episode_workspace.py` exercises the same ledger reads and limits through the Studio scoped CLI and child.
 
+`google_budget.reserve_google_output` and `openai_budget._reserve` check their provider month again before committing a reservation. A rollover during the transaction rolls back that proposed row. `test_operating_handoff.py` covers direct and scoped reservations against temporary SQLite ledgers.
+
 `services/upload_evidence.py` distinguishes an unresolved upload claim from the same upload's later, exact private result. Publishing, recorded-ID reuse and the scheduler's private-review verifier share the read-only check. The submission code retains ownership of claim creation and removal.
 
 `operator_panel.py` previews attachment eligibility from the selected finished video off the UI thread. Both selected-output attachment and episode upload recovery pass the displayed schedule digest and local video/YouTube identity to the scheduler's existing locked write.

@@ -1,6 +1,6 @@
 # Current status
 
-Updated: 2026-11-30. This file owns the active milestone and known limits. Code and tests remain the final evidence.
+Updated: 2026-12-01. This file owns the active milestone and known limits. Code and tests remain the final evidence.
 
 ## Goal and milestones
 
@@ -44,6 +44,8 @@ The November 18 slot produced the Namdaemun review copy, which the owner publish
 | 5. Sustainable publishing and iterative development | First scheduled copy needs improvement after owner review; chat-model comparison/access and billed allocation open; no accepted recurring series | Meet the initial product and operational acceptance above: a usable deployed app and three consecutive accepted private-upload cycles within approved budgets, with evidence-based improvements, verification, and shared handoff after each cycle. Code repairs are allowed and tracked. Continue recurring operations after setup validation. |
 
 ## Current evidence and limits
+
+- **2026-12-01 prevent reservations from crossing a provider month inside SQLite.** A temporary-ledger regression advanced each provider clock as its SQLite reservation transaction started. The previous code saved a reservation in the old month in both direct and episode-scoped modes. Both ledgers now recheck the month before commit and roll back that proposed row. All four regression cases preserve the existing ledger bytes. All 849 offline tests passed from a clean export, with zero real HTTP transport attempts. The live queue still has December 2 at 10:06 KST registered. OpenAI had entered December and required a verified opening. The usage console requested browser verification, so the opening remains unset. Google was still on November Pacific time at this check. The running Studio still reports startup commit `372264a`.
 
 - **2026-11-30 keep the two schedule clocks separate.** Two actual APScheduler instances sharing a temporary schedule store reproduced Studio registering the same agent schedule as the independent queue. The fix also prevents the queue from briefly registering a direct schedule created or toggled through its manager, and prevents a stale Studio callback from queuing an agent slot. The regression verified disjoint registrations, unchanged schedule bytes after the wrong-clock calls, and exactly one pending episode when the designated queue recovered the due slot. All 848 offline tests passed in a clean export, with zero real HTTP transport attempts. The actual queue still reports December 2 at 10:06 KST. The change awaits deployment.
 

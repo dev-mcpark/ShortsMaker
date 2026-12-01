@@ -1334,6 +1334,8 @@ Copy the selected MP4 to private staging and verify those exact bytes before sub
 
 Pin Google and OpenAI to the respective verified calendar months used to calculate a scoped worker's ceilings. Reject a reservation when its provider month changes. A subsequent checked run recalculates the current-month ceilings from the same cumulative episode baseline. Revert a narration checkpoint only for a known denial of the first reservation before any speech submission.
 
+2026-12-01 update. Recheck the provider month inside each write transaction before committing its new reservation. This also applies to direct production, since a month can change during the SQLite lock wait. Roll back the proposed row and require a new check. Preserve existing reservations and any previously submitted attempt.
+
 Serialize schedule creation and deletion with the existing SQLite transition lock. Reject a waiting script only if the displayed schedule is current and no unresolved operation or saved private upload needs the existing recovery path. A rejected script stays in history.
 
 ## 2026-11-30 — Give each schedule to its designated clock
