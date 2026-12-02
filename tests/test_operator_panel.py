@@ -31,6 +31,36 @@ from test_gui_creation_flows import script
 
 
 class OperatorPanelTests(IsolatedAsyncioTestCase):
+    async def test_pending_status_shows_each_missing_opening_before_attempting_planning(self):
+        from decimal import Decimal
+
+        self.pending()
+        self.schedule = self.manager.update_schedule(self.schedule['id'], {'last_episode_id': None})
+        before = self.manager.filename.read_bytes()
+        google_path, openai_path = google_budget._database_path(), openai_budget._database_path()
+        opening_bytes = [path.read_bytes() for path in (google_path, openai_path)]
+        root, refresh = self.render()
+        with self.client, patch.object(operator_panel, 'plan_pending_schedule', new_callable=AsyncMock) as plan, patch.object(
+                google_budget, '_period', return_value='2099-12'), patch.object(openai_budget, '_period', return_value='2099-12'):
+            await refresh()
+            await asyncio.sleep(0)
+            self.assertIn('Google 2099-12 기준 사용액을 확인해 저장하세요.', self.text(root))
+            self.assertIn('OpenAI 2099-12 기준 사용액을 확인해 저장하세요.', self.text(root))
+            self.assertEqual([path.read_bytes() for path in (google_path, openai_path)], opening_bytes)
+
+            openai_budget.record_openai_opening('2099-12', Decimal('0.10'), 'Fixture provider statement')
+            await refresh()
+            await asyncio.sleep(0)
+            self.assertNotIn('OpenAI 2099-12 기준 사용액', self.text(root))
+            self.assertIn('Google 2099-12 기준 사용액', self.text(root))
+
+            google_budget.record_google_opening('2099-12', 10, 'Fixture provider statement')
+            await refresh()
+            await asyncio.sleep(0)
+            self.assertNotIn('Google 2099-12 기준 사용액', self.text(root))
+            plan.assert_not_awaited()
+        self.assertEqual(self.manager.filename.read_bytes(), before)
+
     async def test_auth_block_reason_survives_reopen_without_a_new_auth_or_plan_request(self):
         self.schedule = self.manager.update_schedule(self.schedule['id'], {
             'last_result': 'operator_pending', 'last_video_path': None, 'last_youtube_id': None,

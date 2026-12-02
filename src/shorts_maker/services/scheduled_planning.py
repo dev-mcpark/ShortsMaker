@@ -18,6 +18,7 @@ from shorts_maker.utils.logger import get_logger
 from shorts_maker.utils.paid_gate import require_paid_production_enabled
 
 logger = get_logger(__name__)
+PLANNING_BUDGET_GUIDANCE = '제작 설정 → 예산·예약 현황에서 확인하세요.'
 
 
 def planning_worker_command(manager, schedule_id: str) -> list[str]:
@@ -25,18 +26,8 @@ def planning_worker_command(manager, schedule_id: str) -> list[str]:
             '--schedules', str(manager.filename.resolve()), '_plan', schedule_id]
 
 
-def planning_preflight(manager, expected: dict) -> dict:
-    require_paid_production_enabled()
-    current = manager.get_schedule(expected['id'])
-    if (not current or schedule_sha256(current) != schedule_sha256(expected)
-            or current.get('review_operator') != 'agent' or current.get('enabled')
-            or current.get('last_result') != 'operator_pending'
-            or current.get('last_video_path') or current.get('last_youtube_id')):
-        raise ValueError('변경되지 않은 에이전트 제작 대기 회차만 기획할 수 있습니다.')
-    manager.pending_planning_source(current)
-    status = operator_status(current)
-    if status.get('operation_pending_unverified'):
-        raise ValueError('이전 실행 결과를 먼저 대조하세요.')
+def planning_monthly_room() -> tuple[dict, list[str]]:
+    """Read both local provider ledgers and list actionable blockers."""
     monthly, failures = {}, []
     for provider, label, budget_status, amount in (
         ('google', 'Google', google_budget.budget_status, 'remaining_krw'),
@@ -51,8 +42,24 @@ def planning_preflight(manager, expected: dict) -> dict:
             failures.append(f'{label} {error.period} 기준 사용액을 확인해 저장하세요.')
         except (OSError, ValueError, RuntimeError) as error:
             failures.append(f'{label} · {error}')
+    return monthly, failures
+
+
+def planning_preflight(manager, expected: dict) -> dict:
+    require_paid_production_enabled()
+    current = manager.get_schedule(expected['id'])
+    if (not current or schedule_sha256(current) != schedule_sha256(expected)
+            or current.get('review_operator') != 'agent' or current.get('enabled')
+            or current.get('last_result') != 'operator_pending'
+            or current.get('last_video_path') or current.get('last_youtube_id')):
+        raise ValueError('변경되지 않은 에이전트 제작 대기 회차만 기획할 수 있습니다.')
+    manager.pending_planning_source(current)
+    status = operator_status(current)
+    if status.get('operation_pending_unverified'):
+        raise ValueError('이전 실행 결과를 먼저 대조하세요.')
+    monthly, failures = planning_monthly_room()
     if failures:
-        raise ValueError('\n'.join([*failures, '제작 설정 → 예산·예약 현황에서 확인하세요.']))
+        raise ValueError('\n'.join([*failures, PLANNING_BUDGET_GUIDANCE]))
     if status.get('budget_error'):
         raise ValueError(status['budget_error'])
     caps = status.get('budget') or default_episode_caps()

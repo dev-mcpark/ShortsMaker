@@ -1342,6 +1342,10 @@ Serialize schedule creation and deletion with the existing SQLite transition loc
 
 Register and synchronize agent schedules only in the queue-only host. Register Studio direct schedules only in Studio's own clock. Recheck the current schedule's ownership and enabled state after taking the existing execution lock so a stale callback cannot dispatch another clock's work. Only the queue-only clock scans overdue agent slots. Explicit episode planning keeps its existing admission and worker.
 
+## 2026-12-02 — Show missing current-month openings at the queued handoff
+
+Use the same read-only provider checks for the pending episode status and the planning confirmation. Each provider's month, incomplete opening or other budget problem can be seen before anyone tries to start planning, including when the queue has yet to assign an episode budget record. The status does not create a reservation, start authentication or dispatch planning.
+
 ## 2026-11-27 — Keep a complete local edit inside its episode
 
 When all current scene numbers have connected clips and the selected narration supplies every scene, use a fixed local-only edit through the existing episode launcher. The child requires provider calls disabled, a zero visual cap, and media paths within outputs. It runs the normal editor and technical checks. Keep the schedule, script review, execution marker and typed receipt checks so the edited file can be found again in the same episode. A paid request still needs current ledger checks, and uploading remains a separate action.

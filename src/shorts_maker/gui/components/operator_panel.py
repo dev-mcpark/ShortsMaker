@@ -17,7 +17,9 @@ from shorts_maker.services.episode_script_review import retain_episode_script_re
 from shorts_maker.services.operating_budget import episode_path, load_episode
 from shorts_maker.services.operating_status import episode_source_url, operator_status, schedule_sha256
 from shorts_maker.services.scheduled_script_history import restore_missing_revision_copy
-from shorts_maker.services.scheduled_planning import planning_preflight, plan_pending_schedule
+from shorts_maker.services.scheduled_planning import (
+    PLANNING_BUDGET_GUIDANCE, plan_pending_schedule, planning_monthly_room, planning_preflight,
+)
 from shorts_maker.services.studio_episode_action import EpisodeScope
 from shorts_maker.services.revision_validation import (
     prepare_recovery, preview_reassessment, preview_recovery, save_reassessment,
@@ -374,6 +376,10 @@ def render_operator_panel(state, manager, schedule, on_attached):
             ui.label('RSS 피드를 읽지 못해 유료 기획 전에 멈췄습니다. '
                      'RSS를 확인하거나 이번 회차에 다른 기사 주소를 지정한 뒤 같은 회차에서 기획을 재개하세요.').classes(
                 'text-sm text-amber-200').props('role=alert')
+        if blockers := data.get('planning_monthly_blockers'):
+            for blocker in blockers:
+                ui.label(blocker).classes('text-sm text-amber-200 break-words')
+            ui.label(PLANNING_BUDGET_GUIDANCE).classes('text-xs text-slate-300')
         if schedule.get('review_operator') != 'agent':
             ui.label('Studio 직접 실행 일정입니다. 월 장부·비주얼 상한을 사용하며 에이전트 회차 한도를 새로 만들지 않습니다.').classes('text-xs text-slate-400')
         elif not data.get('last_episode_id'):
@@ -416,7 +422,12 @@ def render_operator_panel(state, manager, schedule, on_attached):
                 current = manager.get_schedule(schedule['id'])
                 if not current:
                     raise ValueError('일정이 없습니다. 목록을 새로고침하세요.')
-                return operator_status(current)
+                status = operator_status(current)
+                if (current.get('review_operator') == 'agent' and not current.get('enabled')
+                        and status['last_result'] == 'operator_pending'
+                        and not status.get('operation_pending_unverified')):
+                    _, status['planning_monthly_blockers'] = planning_monthly_room()
+                return status
             data = await run.io_bound(read)
             readout.clear()
             readout['data'] = data
