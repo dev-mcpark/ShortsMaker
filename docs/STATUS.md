@@ -1,6 +1,6 @@
 # Current status
 
-Updated: 2026-12-03. This file owns the active milestone and known limits. Code and tests remain the final evidence.
+Updated: 2026-12-04. This file owns the active milestone and known limits. Code and tests remain the final evidence.
 
 ## Goal and milestones
 
@@ -44,6 +44,8 @@ The November 18 slot produced the Namdaemun review copy, which the owner publish
 | 5. Sustainable publishing and iterative development | First scheduled copy needs improvement after owner review; chat-model comparison/access and billed allocation open; no accepted recurring series | Meet the initial product and operational acceptance above: a usable deployed app and three consecutive accepted private-upload cycles within approved budgets, with evidence-based improvements, verification, and shared handoff after each cycle. Code repairs are allowed and tracked. Continue recurring operations after setup validation. |
 
 ## Current evidence and limits
+
+- **2026-12-04 owner authorization confirmed and Studio sign-in improved.** Google showed a browser safety rejection in a Chrome window marked as controlled by automated test software. The provider-specific rejection code was unavailable. After the owner signed in, the configured uploader's noninteractive check returned `ready`. Studio now supplies a copyable login address for Safari or regular Chrome on the same Mac without asking the SDK to launch a browser. The isolated browser fixture showed the copy success message, removed the link after cancellation, and re-enabled connection. All 852 offline tests passed from a clean export with zero real HTTPX transport attempts. The earlier Studio restart loaded main at `81496e0`; the new sign-in flow awaits deployment. The check verifies saved authorization at inspection time. Upload completion and future grant lifetime remain unverified.
 
 - **2026-12-03 queue independently of production imports.** The December 2 logs show the long-running queue process failed at the first slot while importing the editor, which expected a symbol missing from its already loaded OpenAI budget module. macOS restarted the process at 10:06:07 KST. The recovered queue saved the same slot once at 10:06:08 KST. The clock entry point and locked agent handoff now avoid planner, editor, upload and ledger imports. An isolated CLI process that rejects those imports at load time recovered a due slot and published a healthy response. All 851 offline tests passed from a clean export, with zero real HTTP transport attempts. The live third run remains pending with both December openings absent and no new reservations. The fix awaits deployment.
 

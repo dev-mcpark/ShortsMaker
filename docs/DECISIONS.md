@@ -1350,6 +1350,10 @@ Use the same read-only provider checks for the pending episode status and the pl
 
 Keep planning, editing, ledger and upload imports out of the clock's startup and due-slot handoff. The independent host can recover a due slot from the schedule store even when a production module is unavailable. Explicit operator and Studio direct production keep their existing validation and imports when they execute.
 
+## 2026-12-04 — Let the owner choose the browser for Studio OAuth
+
+Studio presents the SDK-generated Google authorization URL without automatically opening a browser. The owner copies it into a supported desktop browser on the Studio Mac, which can reach the SDK's loopback callback. The same SDK flow, upload scope, state, PKCE and private token storage apply. Remove the transient URL on cancel or timeout, and show a link for browsers that deny clipboard writes. Explicit standalone terminal authentication keeps its existing browser launch. [Google's supported-browser guidance](https://support.google.com/accounts/answer/7675428?co=GENIE.Platform%3DDesktop&hl=en).
+
 ## 2026-11-27 — Keep a complete local edit inside its episode
 
 When all current scene numbers have connected clips and the selected narration supplies every scene, use a fixed local-only edit through the existing episode launcher. The child requires provider calls disabled, a zero visual cap, and media paths within outputs. It runs the normal editor and technical checks. Keep the schedule, script review, execution marker and typed receipt checks so the edited file can be found again in the same episode. A paid request still needs current ledger checks, and uploading remains a separate action.
