@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 
 from scripts.operate_schedule import run_scoped
 from shorts_maker.planner.models import ShortsScript, VideoScene
-from shorts_maker.services import google_budget, openai_budget
+from shorts_maker.services import google_budget, openai_budget, operating_budget
 from shorts_maker.services import scheduled_planning
 from shorts_maker.services.operating_status import operator_status, schedule_sha256
 from shorts_maker.services.work_drafts import script_draft_key
@@ -245,7 +245,7 @@ class OperatingHandoffTests(unittest.TestCase):
             return record
         def invoke():
             return run_scoped(self.manager, self.schedule['id'], [sys.executable, '-c', 'pass'], planning=True)
-        with patch('scripts.operate_schedule.begin_episode', side_effect=begin), \
+        with patch.object(operating_budget, 'begin_episode', side_effect=begin), \
                 patch('scripts.operate_schedule.subprocess.run', return_value=SimpleNamespace(returncode=0)) as child:
             with ThreadPoolExecutor(max_workers=2) as pool:
                 first = pool.submit(invoke)
@@ -269,7 +269,7 @@ class OperatingHandoffTests(unittest.TestCase):
     def test_planning_snapshot_recheck_happens_before_baseline_or_child(self):
         expected = self.pending_schedule()
         before = self.manager.filename.read_bytes()
-        with patch('scripts.operate_schedule.begin_episode') as begin, patch('scripts.operate_schedule.subprocess.run') as child:
+        with patch.object(operating_budget, 'begin_episode') as begin, patch('scripts.operate_schedule.subprocess.run') as child:
             with self.assertRaises(ValueError):
                 run_scoped(self.manager, expected['id'], [sys.executable, '-c', 'pass'],
                            planning=True, expected_schedule_sha256='old dialog')

@@ -881,6 +881,24 @@ class ScheduleManager:
                 connection.close()
 
     async def _execute_pipeline_serial(self, schedule: Dict[str, Any], *, operator: bool = False):
+        schedule = self.get_schedule(schedule['id'])
+        if schedule is None:
+            return
+        if not operator:
+            if not self._owns_enabled_clock_job(schedule):
+                return
+            if self.queue_only:
+                slot = self._due_slot(schedule)
+                if slot is None:
+                    return
+                now = datetime.now().isoformat()
+                self.update_schedule(schedule['id'], {
+                    'last_run': now, 'queued_at': now, 'run_count': schedule.get('run_count', 0) + 1,
+                    'last_result': 'operator_pending', 'enabled': False, **slot,
+                })
+                return
+
+        # The clock above needs only the schedule store, even while production code is changing.
         from shorts_maker.planner.script_planner import ScriptPlanner
         from shorts_maker.services.operating_budget import episode_new_visual_plan
         from shorts_maker.services.production_service import ProductionService
@@ -890,9 +908,6 @@ class ScheduleManager:
         from shorts_maker.utils.bgm_manager import BGMManager
         from shorts_maker.utils.config import settings
 
-        schedule = self.get_schedule(schedule['id'])
-        if schedule is None:
-            return
         if operator:
             if (schedule.get('enabled') or schedule.get('review_operator') != 'agent'
                     or schedule.get('last_result') != 'operator_pending'
@@ -912,19 +927,6 @@ class ScheduleManager:
                     ) from None
                 if schedule.get('planning_auth_required'):
                     self.update_schedule(schedule['id'], {'planning_auth_required': False})
-        else:
-            if not self._owns_enabled_clock_job(schedule):
-                return
-            if self.queue_only:
-                slot = self._due_slot(schedule)
-                if slot is None:
-                    return
-                now = datetime.now().isoformat()
-                self.update_schedule(schedule['id'], {
-                    'last_run': now, 'queued_at': now, 'run_count': schedule.get('run_count', 0) + 1,
-                    'last_result': 'operator_pending', 'enabled': False, **slot,
-                })
-                return
         if schedule.get('last_result') == 'script_review_pending':
             self.update_schedule(schedule['id'], {'enabled': False})
             return

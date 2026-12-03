@@ -1346,6 +1346,10 @@ Register and synchronize agent schedules only in the queue-only host. Register S
 
 Use the same read-only provider checks for the pending episode status and the planning confirmation. Each provider's month, incomplete opening or other budget problem can be seen before anyone tries to start planning, including when the queue has yet to assign an episode budget record. The status does not create a reservation, start authentication or dispatch planning.
 
+## 2026-12-03 — Queue scheduled work without loading the production stack
+
+Keep planning, editing, ledger and upload imports out of the clock's startup and due-slot handoff. The independent host can recover a due slot from the schedule store even when a production module is unavailable. Explicit operator and Studio direct production keep their existing validation and imports when they execute.
+
 ## 2026-11-27 — Keep a complete local edit inside its episode
 
 When all current scene numbers have connected clips and the selected narration supplies every scene, use a fixed local-only edit through the existing episode launcher. The child requires provider calls disabled, a zero visual cap, and media paths within outputs. It runs the normal editor and technical checks. Keep the schedule, script review, execution marker and typed receipt checks so the edited file can be found again in the same episode. A paid request still needs current ledger checks, and uploading remains a separate action.

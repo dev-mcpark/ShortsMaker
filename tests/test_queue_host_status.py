@@ -134,6 +134,55 @@ class QueueHostStatusTests(unittest.TestCase):
                 if child.poll() is None:
                     child.kill();child.wait(timeout=5)
 
+    def test_real_serve_recovers_due_slot_with_production_imports_unavailable(self):
+        local_now = datetime.now(ZoneInfo('Asia/Seoul')).replace(tzinfo=None)
+        due = (local_now - timedelta(minutes=1)).isoformat()
+        self.manager.update_schedule(self.schedule['id'], {'first_run_at': due})
+        isolated_cli = """
+import importlib.abc
+import runpy
+import sys
+
+class NoProductionImports(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname in {
+            'shorts_maker.editor.video_editor',
+            'shorts_maker.planner.script_planner',
+            'shorts_maker.services.google_budget',
+            'shorts_maker.services.openai_budget',
+            'shorts_maker.services.production_service',
+            'shorts_maker.uploader.youtube_uploader',
+        }:
+            raise ImportError(f'Queue unexpectedly imported {fullname}')
+
+sys.meta_path.insert(0, NoProductionImports())
+sys.argv[0] = 'scripts/operate_schedule.py'
+runpy.run_path(sys.argv[0], run_name='__main__')
+"""
+        log_path = Path(self.temp.name) / 'queue-import-test.log'
+        with log_path.open('wb') as log, subprocess.Popen(
+                [sys.executable, '-c', isolated_cli, '--schedules', str(self.manager.filename), 'serve'],
+                stdout=log, stderr=log, env={**os.environ, 'PAID_PRODUCTION_ENABLED': 'false'}) as child:
+            try:
+                deadline = time.monotonic() + 7
+                while read_host_status(self.manager)['state'] != 'healthy' and time.monotonic() < deadline:
+                    if child.poll() is not None:
+                        self.fail(log_path.read_text())
+                    time.sleep(.02)
+                self.assertEqual(read_host_status(self.manager).get('pid'), child.pid, log_path.read_text())
+                queued = self.manager.get_schedule(self.schedule['id'])
+                self.assertEqual(queued['last_result'], 'operator_pending')
+                self.assertEqual(queued['scheduled_for'], due)
+                self.assertEqual(queued['run_count'], 1)
+            finally:
+                if child.poll() is None:
+                    child.send_signal(signal.SIGTERM)
+                    try:
+                        child.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        child.kill()
+                        child.wait(timeout=5)
+
 
 class QueueHostPanelTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
