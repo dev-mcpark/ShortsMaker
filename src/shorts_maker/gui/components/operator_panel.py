@@ -14,7 +14,7 @@ from shorts_maker.gui.components.scheduled_run_view import STOP_GUIDANCE
 from shorts_maker.gui.components.work_drafts_panel import render_episode_writer_draft
 from shorts_maker.gui.components.youtube_connection_panel import render_youtube_connection_panel
 from shorts_maker.services.episode_script_review import retain_episode_script_review
-from shorts_maker.services.operating_budget import episode_path, load_episode
+from shorts_maker.services.operating_budget import load_episode
 from shorts_maker.services.operating_status import episode_source_url, operator_status, schedule_sha256
 from shorts_maker.services.scheduled_script_history import restore_missing_revision_copy
 from shorts_maker.services.scheduled_planning import (
@@ -22,7 +22,8 @@ from shorts_maker.services.scheduled_planning import (
 )
 from shorts_maker.services.studio_episode_action import EpisodeScope
 from shorts_maker.services.revision_validation import (
-    prepare_recovery, preview_reassessment, preview_recovery, save_reassessment,
+    MAX_REVISION_VALIDATIONS, prepare_recovery, preview_reassessment, preview_recovery, save_reassessment,
+    started_revision_count,
 )
 
 
@@ -193,15 +194,17 @@ def render_operator_panel(state, manager, schedule, on_attached, *, open_budget=
 
     recovery_dialog = None
     recovery_checking = False
-    reassessment = schedule.get('last_result') == 'planning_failed'
-    can_reassess = False
-    if reassessment:
+    initial_revision = schedule.get('last_result') == 'music_selection_required'
+    revision_attempts = 0
+    if schedule.get('last_result') == 'planning_failed':
         try:
-            can_reassess = episode_path(schedule.get('last_episode_id')).with_suffix('.revision-request.started').is_file()
+            revision_attempts = started_revision_count(schedule.get('last_episode_id'))
         except (ValueError, OSError):
             pass
+    can_reassess = revision_attempts > 0
+    can_validate_revision = initial_revision or 0 < revision_attempts < MAX_REVISION_VALIDATIONS
 
-    async def recovery_preview():
+    async def recovery_preview(*, owner_reassessment=False):
         nonlocal recovery_dialog, recovery_checking
         if (panel.is_deleted or recovery_checking
                 or (recovery_dialog is not None and not recovery_dialog.is_deleted and recovery_dialog.value)):
@@ -220,7 +223,7 @@ def render_operator_panel(state, manager, schedule, on_attached, *, open_budget=
         recovery_checking = True
         try:
             current()
-            preview = await run.io_bound(preview_reassessment if reassessment else preview_recovery,
+            preview = await run.io_bound(preview_reassessment if owner_reassessment else preview_recovery,
                                          manager, schedule, script)
             current()
         except (ValueError, RuntimeError, OSError, TypeError, KeyError, ArithmeticError) as error:
@@ -256,6 +259,8 @@ def render_operator_panel(state, manager, schedule, on_attached, *, open_budget=
                 note = ui.textarea('원문을 대조한 뒤 이 수정 대본을 채택하는 이유').props('maxlength=500').classes('w-full')
             else:
                 ui.label(f'모델 검증 예상 예약액 ${preview["reservation_estimate_usd"]} · 이 화면에서는 요청만 저장합니다.')
+                if preview.get('previous_review'):
+                    ui.label('이 회차의 마지막 수정 검증입니다. 이전 미통과 판정은 보존합니다.')
 
             async def save():
                 if dialog.is_deleted or not dialog.value:
@@ -289,6 +294,9 @@ def render_operator_panel(state, manager, schedule, on_attached, *, open_budget=
                       on_click=save).props('color=teal').classes('min-h-[44px]')
         recovery_dialog = dialog
         dialog.open()
+
+    async def owner_reassessment_preview():
+        await recovery_preview(owner_reassessment=True)
 
     async def revision_validation_preview():
         import subprocess
@@ -519,17 +527,23 @@ def render_operator_panel(state, manager, schedule, on_attached, *, open_budget=
         details()
         ui.button('회차 상태 새로고침', on_click=refresh).props('flat icon=refresh').bind_enabled_from(loading, 'value', lambda value: not value)
         if (schedule.get('review_operator') == 'agent' and not schedule.get('enabled')
-                and schedule.get('last_result') == 'music_selection_required'):
+                and (initial_revision or can_reassess)):
             render_episode_writer_draft(state, manager, schedule)
         if (schedule.get('review_operator') == 'agent' and not schedule.get('enabled')
-                and (schedule.get('last_result') == 'music_selection_required' or can_reassess)):
-            ui.button('수정 대본 재평가' if reassessment else '확인한 수정 대본으로 검증 요청 준비',
+                and can_validate_revision):
+            ui.button('다음 수정 대본 검증 요청 준비' if can_reassess else '확인한 수정 대본으로 검증 요청 준비',
                       on_click=recovery_preview).props('outline').classes('min-h-[44px]').bind_enabled_from(
                     state, 'is_busy', lambda busy: not busy and state.is_script_reviewed()
                     and not state.has_unapplied_script_draft())
-        if schedule.get('review_operator') == 'agent' and not schedule.get('enabled') and schedule.get('last_result') == 'music_selection_required':
             ui.button('준비된 수정 대본 검증', on_click=revision_validation_preview).props('outline').bind_enabled_from(
                 state, 'is_busy', lambda busy: not busy)
+        if schedule.get('review_operator') == 'agent' and not schedule.get('enabled') and can_reassess:
+            if not can_validate_revision:
+                ui.label('이번 회차의 수정 대본 모델 검증 횟수를 모두 사용했습니다.').classes('text-sm text-amber-200')
+            ui.button('수정 대본 재평가', on_click=owner_reassessment_preview).props(
+                'outline').classes('min-h-[44px]').bind_enabled_from(
+                    state, 'is_busy', lambda busy: not busy and state.is_script_reviewed()
+                    and not state.has_unapplied_script_draft())
         ui.label('예약 회차를 기획 중입니다. 메뉴를 이동해도 실행은 계속되며 저장된 회차에서 결과를 확인합니다.').classes('text-xs text-teal-200').bind_visibility_from(state, 'scheduled_planning_in_progress')
         if (schedule.get('review_operator') == 'agent' and schedule.get('last_result') == 'operator_pending'
                 and not schedule.get('enabled') and not schedule.get('last_video_path') and not schedule.get('last_youtube_id')):

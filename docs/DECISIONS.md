@@ -1354,6 +1354,10 @@ Keep planning, editing, ledger and upload imports out of the clock's startup and
 
 Studio presents the SDK-generated Google authorization URL without automatically opening a browser. The owner copies it into a supported desktop browser on the Studio Mac, which can reach the SDK's loopback callback. The same SDK flow, upload scope, state, PKCE and private token storage apply. Remove the transient URL on cancel or timeout, and show a link for browsers that deny clipboard writes. Explicit standalone terminal authentication keeps its existing browser launch. [Google's supported-browser guidance](https://support.google.com/accounts/answer/7675428?co=GENIE.Platform%3DDesktop&hl=en).
 
+## 2026-12-04 — Bound repeat validation of corrected scheduled scripts
+
+An episode that stopped at music selection can run at most two validations of reviewed corrections. A completed first rejection admits one different correction of the same source. Preserve the original request and start marker. Bind the separate follow-up request to the prior review and verdict, the current episode and the exact candidate and source. Recheck the smaller of the provider-month and episode balances before dispatch. Missing or uncertain results keep the existing hold. A model pass advances to scene review. After a second rejection the existing owner reassessment can review a separate correction. The independent queue still hands work off to the operator, and the validator runs only from an explicit scoped request.
+
 ## 2026-11-27 — Keep a complete local edit inside its episode
 
 When all current scene numbers have connected clips and the selected narration supplies every scene, use a fixed local-only edit through the existing episode launcher. The child requires provider calls disabled, a zero visual cap, and media paths within outputs. It runs the normal editor and technical checks. Keep the schedule, script review, execution marker and typed receipt checks so the edited file can be found again in the same episode. A paid request still needs current ledger checks, and uploading remains a separate action.

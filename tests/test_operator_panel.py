@@ -496,7 +496,15 @@ class OperatorPanelTests(IsolatedAsyncioTestCase):
                      google_budget._database_path(), openai_budget._database_path()]
         before = [path.read_bytes() for path in protected]
         with self.client, patch('subprocess.run') as child, patch.object(operator_panel, 'safe_notify') as notify:
-            await self.click_and_wait('수정 대본 재평가', 'recovery_preview')
+            await self.click_and_wait('마지막 모델 판정과 대본 확인', 'preview_writer_draft')
+            self.assertIn('이전 모델 미통과 · 62점', [getattr(e, 'text', '') for e in self.client.elements.values()])
+            self.click('닫기')
+            await self.click_and_wait('다음 수정 대본 검증 요청 준비', 'recovery_preview')
+            self.assertIn('이 회차의 마지막 수정 검증입니다. 이전 미통과 판정은 보존합니다.',
+                          [getattr(e, 'text', '') for e in self.client.elements.values()])
+            self.click('취소')
+            self.assertFalse(base.with_suffix('.revision-request-02.json').exists())
+            await self.click_and_wait('수정 대본 재평가', 'owner_reassessment_preview')
             visible = [getattr(e, 'text', '') for e in self.client.elements.values()]
             self.assertIn('이전 모델 미통과 · 62점', visible)
             self.assertIn(excerpt, visible)

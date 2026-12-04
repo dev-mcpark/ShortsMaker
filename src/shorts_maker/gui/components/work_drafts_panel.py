@@ -52,10 +52,14 @@ def render_episode_writer_draft(state, manager, schedule):
             with content:
                 ui.label(original['title']).classes('text-lg font-bold break-words')
                 ui.label(original['source_url']).classes('text-sm break-all')
-                ui.label('작성 당시 원문 발췌').classes('font-semibold')
+                if verdict := original.get('verdict'):
+                    ui.label(f'이전 모델 미통과 · {verdict["score"]}점').classes('font-semibold')
+                    ui.label(verdict['feedback'] or verdict['reason']).classes('text-sm whitespace-pre-wrap break-words')
+                ui.label('보관된 원문 발췌' if verdict else '작성 당시 원문 발췌').classes('font-semibold')
                 with ui.scroll_area().classes('w-full h-48'):
                     ui.label(original['source_excerpt']).classes('text-sm whitespace-pre-wrap break-words')
-                ui.label('초안을 열면 현재 대본과 입력을 사본으로 보관하고 편집 중인 완성본 선택을 해제합니다. '
+                ui.label('초안을 열면 현재 대본과 입력을 사본으로 보관하고 편집 중인 완성본 선택을 해제합니다.').classes('text-sm')
+                ui.label('작업실에서 판정 사유를 반영하고 수정 대본의 음성·음악 설정을 저장하세요.' if verdict else
                          '제작 작업실에서 음악 분위기를 수정하고 곡이나 무음 설정을 저장하세요.').classes('text-sm')
                 error_label = ui.label().classes('text-sm text-amber-200 break-words').props('role=alert')
 
@@ -77,7 +81,8 @@ def render_episode_writer_draft(state, manager, schedule):
                     ui.button('작성 초안을 작업실에서 열기', on_click=restore).props('color=teal').classes('min-h-[44px]')
             dialog.open()
 
-        ui.button('이 회차의 작성 초안 확인', on_click=preview_writer_draft).props('outline').classes(
+        label = '마지막 모델 판정과 대본 확인' if schedule.get('last_result') == 'planning_failed' else '이 회차의 작성 초안 확인'
+        ui.button(label, on_click=preview_writer_draft).props('outline').classes(
             'min-h-[44px]').bind_enabled_from(state, 'is_busy', lambda busy: not busy and not working['value'])
 
 

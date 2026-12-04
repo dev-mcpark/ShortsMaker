@@ -1,4 +1,4 @@
-"""Validate one reviewed correction after a scheduled writer stopped for music."""
+"""Validate bounded, source-bound corrections for a stopped scheduled episode."""
 
 import asyncio
 import hashlib
@@ -29,6 +29,19 @@ from shorts_maker.utils.scheduler import ScheduleManager
 from shorts_maker.services.studio_episode_action import EpisodeScope
 
 
+_REVISION_REQUEST_SUFFIXES = ('.revision-request.json', '.revision-request-02.json')
+MAX_REVISION_VALIDATIONS = len(_REVISION_REQUEST_SUFFIXES)
+
+
+def _revision_paths(episode_id):
+    base = episode_path(episode_id)
+    return tuple(base.with_suffix(suffix) for suffix in _REVISION_REQUEST_SUFFIXES)
+
+
+def started_revision_count(episode_id):
+    return sum(os.path.lexists(path.with_suffix('.started')) for path in _revision_paths(episode_id))
+
+
 def worker_command(manager, schedule_id, digest):
     return [sys.executable, str(PROJECT_ROOT / 'scripts/operate_schedule.py'),
             '--schedules', str(manager.filename.resolve()), '_validate-revision', schedule_id, digest]
@@ -36,9 +49,10 @@ def worker_command(manager, schedule_id, digest):
 
 def _stopped_episode(schedule):
     if (not schedule or schedule.get('review_operator') != 'agent' or schedule.get('enabled')
-            or schedule.get('last_result') != 'music_selection_required' or schedule.get('last_script')
+            or schedule.get('last_result') not in {'music_selection_required', 'planning_failed'}
+            or schedule.get('last_script')
             or schedule.get('last_video_path') or schedule.get('last_youtube_id')):
-        raise ValueError('음악 선택에서 중단된 미첨부 회차만 수정본을 검증할 수 있습니다.')
+        raise ValueError('음악 선택 또는 대본 검증에서 중단된 미첨부 회차가 필요합니다.')
     return load_episode(schedule.get('last_episode_id'), schedule)
 
 
@@ -69,12 +83,17 @@ def _episode_writer_draft(episode_id):
 
 
 def read_stopped_writer_draft(manager, expected):
-    """Find the exact music-stopped episode's retained draft without a paid quote."""
+    """Open this episode's saved writer draft or latest rejected correction."""
     schedule = manager.get_schedule(expected['id'])
     if schedule != expected:
         raise ValueError('회차 상태가 바뀌었습니다. 일정을 새로고침하세요.')
     record = _stopped_episode(schedule)
-    return _episode_writer_draft(record['id'])
+    if schedule['last_result'] == 'music_selection_required':
+        return _episode_writer_draft(record['id'])
+    request, _, rejected, review = _latest_rejection(schedule, record)
+    return {'name': request['candidate'], 'sha256': request['candidate_sha256'],
+            'title': rejected.title, 'source_url': rejected.source_url,
+            'source_excerpt': review['source_excerpt'], 'verdict': review['verdict']}
 
 
 def _validate_candidate(script, excerpt):
@@ -101,6 +120,21 @@ def _quote(script, excerpt, record):
     return hashlib.sha256(json.dumps(messages, ensure_ascii=False).encode()).hexdigest(), price, env
 
 
+def _validation_slot(schedule, record):
+    first, second = _revision_paths(record['id'])
+    if schedule['last_result'] == 'music_selection_required':
+        if os.path.lexists(second) or os.path.lexists(second.with_suffix('.started')):
+            raise ValueError('기존 검증 실행 기록을 먼저 대조하세요.')
+        return first, None
+    return second, _completed_rejection(schedule, record, first, 'music_selection_required')
+
+
+def _rejection_reference(rejection):
+    _, digest, _, review = rejection
+    return {'request_sha256': digest, 'review_name': review['name'],
+            'review_sha256': review['request_sha256'], 'verdict': review['verdict']}
+
+
 def preview_recovery(manager, expected, script):
     """Quote a correction from the exact episode's saved writer excerpt."""
     schedule = manager.get_schedule(expected['id'])
@@ -108,19 +142,25 @@ def preview_recovery(manager, expected, script):
         raise ValueError('회차 상태가 바뀌었습니다. 일정을 새로고침하세요.')
     record = _stopped_episode(schedule)
     base = episode_path(record['id'])
-    request = base.with_suffix('.revision-request.json')
-    if any(os.path.lexists(path) for path in (
-            request, request.with_suffix('.started'), base.with_suffix('.operation.pending.json'),
-            base.with_suffix('.script.json'))):
+    if any(os.path.lexists(path) for path in (base.with_suffix('.operation.pending.json'),
+                                              base.with_suffix('.script.json'))):
+        raise ValueError('이전 실행 기록을 먼저 대조하세요.')
+    path, previous = _validation_slot(schedule, record)
+    if os.path.lexists(path.with_suffix('.started')) and previous:
+        raise ValueError(f'이 회차의 수정 대본 검증 한도 최대 {MAX_REVISION_VALIDATIONS}회에 도달했습니다. 저장된 판정을 확인하세요.')
+    if os.path.lexists(path) or os.path.lexists(path.with_suffix('.started')):
         raise ValueError('기존 검증 요청 또는 이전 실행 결과를 먼저 확인하세요.')
     original = _episode_writer_draft(record['id'])
     if original['source_url'] != script.source_url:
         raise ValueError('원래 회차와 같은 출처의 수정 대본을 확인하세요.')
+    if previous and script_draft_key(script) == script_draft_key(previous[2]):
+        raise ValueError('같은 출처의 수정된 대본을 먼저 확인하세요.')
     messages_sha256, amount, _ = _quote(script, original['source_excerpt'], record)
     return {'original': original['name'], 'original_sha256': original['sha256'], 'source_url': original['source_url'],
             'source_excerpt': original['source_excerpt'], 'episode_id': record['id'],
             'schedule_sha256': schedule_sha256(schedule), 'model': PRIMARY_CHAT_MODEL,
-            'reservation_estimate_usd': str(amount), 'request_messages_sha256': messages_sha256}
+            'reservation_estimate_usd': str(amount), 'request_messages_sha256': messages_sha256,
+            **({'previous_review': _rejection_reference(previous)} if previous else {})}
 
 
 def prepare_recovery(manager, expected, script, preview):
@@ -131,7 +171,8 @@ def prepare_recovery(manager, expected, script, preview):
             raise ValueError('원문이나 검증 견적이 바뀌었습니다. 다시 확인하세요.')
         candidate = save_work_draft(None, script.model_dump_json(indent=2), {})
         _, digest = read_work_draft(candidate.name)
-        request = episode_path(current['episode_id']).with_suffix('.revision-request.json')
+        first, second = _revision_paths(current['episode_id'])
+        request = second if 'previous_review' in current else first
         payload = {**current, 'candidate': candidate.name, 'candidate_sha256': digest}
         with tempfile.NamedTemporaryFile('w', encoding='utf-8', dir=request.parent) as stream:
             json.dump(payload, stream, ensure_ascii=False)
@@ -143,16 +184,16 @@ def prepare_recovery(manager, expected, script, preview):
 def preflight(manager, schedule_id, digest):
     schedule = manager.get_schedule(schedule_id)
     record = _stopped_episode(schedule)
-    path = episode_path(record['id']).with_suffix('.revision-request.json')
-    if (path.is_symlink() or not path.is_file() or path.stat().st_size > 100000
-            or os.path.lexists(path.with_suffix('.started')) or os.path.lexists(episode_path(record['id']).with_suffix('.script.json'))):
+    path, previous = _validation_slot(schedule, record)
+    if os.path.lexists(path.with_suffix('.started')) or os.path.lexists(episode_path(record['id']).with_suffix('.script.json')):
         raise ValueError('저장된 검증 요청·기존 실행 기록을 먼저 확인하세요.')
-    raw = path.read_bytes()
-    if hashlib.sha256(raw).hexdigest() != digest:
+    request, saved_digest = _read_revision_request(path)
+    if saved_digest != digest:
         raise ValueError('요청이 변경되었습니다.')
-    request = json.loads(raw)
     if request['schedule_sha256'] != schedule_sha256(schedule) or request['episode_id'] != record['id']:
         raise ValueError('요청을 준비한 회차가 변경되었습니다.')
+    if request.get('previous_review') != (_rejection_reference(previous) if previous else None):
+        raise ValueError('이전 모델 미통과 판정이 변경되었습니다.')
     script, excerpt = _request_candidate(request, record)
     messages_sha256, price, env = _quote(script, excerpt, record)
     if (messages_sha256 != request['request_messages_sha256'] or request['model'] != PRIMARY_CHAT_MODEL
@@ -206,16 +247,14 @@ def prepared_revision(manager, expected):
     schedule = manager.get_schedule(expected['id'])
     if schedule != expected:
         raise ValueError('회차 상태가 바뀌었습니다. 일정을 새로고침하세요.')
-    base = episode_path(schedule['last_episode_id'])
+    record = _stopped_episode(schedule)
+    base = episode_path(record['id'])
     if os.path.lexists(base.with_suffix('.operation.pending.json')):
         raise ValueError('이전 회차 실행 결과를 먼저 대조하세요.')
-    path = base.with_suffix('.revision-request.json')
-    if path.is_symlink() or not path.is_file() or path.stat().st_size > 100000:
-        raise ValueError('이 회차에 준비된 원문 대조 요청이 없습니다.')
-    content = path.read_bytes()
-    digest = hashlib.sha256(content).hexdigest()
+    path, _ = _validation_slot(schedule, record)
+    request, digest = _read_revision_request(path)
     _, _, _, script, _, _ = preflight(manager, schedule['id'], digest)
-    return digest, script, json.loads(content)['reservation_estimate_usd']
+    return digest, script, request['reservation_estimate_usd']
 
 
 def preview_reassessment(manager, expected, candidate):
@@ -223,20 +262,36 @@ def preview_reassessment(manager, expected, candidate):
     schedule = manager.get_schedule(expected['id'])
     if schedule != expected or schedule.get('last_result') != 'planning_failed':
         raise ValueError('검증이 끝난 현재 회차를 다시 확인하세요.')
-    stopped = {**schedule, 'last_result': 'music_selection_required'}
-    record = _stopped_episode(stopped)
-    base = episode_path(record['id'])
-    if any(os.path.lexists(path) for path in (base.with_suffix('.operation.pending.json'), base.with_suffix('.script.json'))):
-        raise ValueError('이전 실행 또는 대본 기록을 먼저 대조하세요.')
-    request, request_sha256 = _started_revision_request(base)
-    if (request['episode_id'] != record['id']
-            or request['schedule_sha256'] != schedule_sha256(stopped)):
-        raise ValueError('검증 요청과 현재 회차 기록이 일치하지 않습니다.')
-    rejected, excerpt = _request_candidate(request, record)
+    record = _stopped_episode(schedule)
+    _, request_sha256, rejected, review = _latest_rejection(schedule, record)
     if (candidate.source_url != rejected.source_url
             or script_draft_key(candidate) == script_draft_key(rejected)):
         raise ValueError('같은 출처의 수정된 대본을 먼저 확인하세요.')
-    _validate_candidate(candidate, excerpt)
+    _validate_candidate(candidate, review['source_excerpt'])
+    return {'request_sha256': request_sha256, 'review': review,
+            'candidate_sha256': script_draft_key(candidate)}
+
+
+def _latest_rejection(schedule, record):
+    base = episode_path(record['id'])
+    if any(os.path.lexists(path) for path in (base.with_suffix('.operation.pending.json'), base.with_suffix('.script.json'))):
+        raise ValueError('이전 실행 또는 대본 기록을 먼저 대조하세요.')
+    first, second = _revision_paths(record['id'])
+    previous = _completed_rejection(schedule, record, first, 'music_selection_required')
+    if not os.path.lexists(second.with_suffix('.started')):
+        return previous
+    current = _completed_rejection(schedule, record, second, 'planning_failed')
+    if current[0].get('previous_review') != _rejection_reference(previous):
+        raise ValueError('이전 모델 미통과 판정이 변경되었습니다.')
+    return current
+
+
+def _completed_rejection(schedule, record, path, previous_result):
+    request, digest = _started_revision_request(path)
+    if (request['episode_id'] != record['id']
+            or request['schedule_sha256'] != schedule_sha256({**schedule, 'last_result': previous_result})):
+        raise ValueError('검증 요청과 현재 회차 기록이 일치하지 않습니다.')
+    rejected, excerpt = _request_candidate(request, record)
     evidence = read_script_reviews(rejected)
     if (evidence['unreadable'] or len(evidence['records']) != 1
             or evidence['records'][0]['state'] != 'completed'
@@ -244,22 +299,27 @@ def preview_reassessment(manager, expected, candidate):
             or evidence['records'][0]['source_excerpt'] != excerpt
             or evidence['records'][0]['model'] != request['model']):
         raise ValueError('완료된 모델 미통과 판정과 원문을 대조해야 합니다.')
-    return {'request_sha256': request_sha256, 'review': evidence['records'][0],
-            'candidate_sha256': script_draft_key(candidate)}
+    return request, digest, rejected, evidence['records'][0]
 
 
-def _started_revision_request(base):
-    request_path = base.with_suffix('.revision-request.json')
-    started = request_path.with_suffix('.started')
-    if (request_path.is_symlink() or not request_path.is_file() or request_path.stat().st_size > 100000
-            or started.is_symlink() or not started.is_file() or started.stat().st_size != 64):
-        raise ValueError('이 회차의 수정 대본 검증 요청·실행 기록을 확인하세요.')
-    raw = request_path.read_bytes()
-    request_sha256 = hashlib.sha256(raw).hexdigest()
+def _read_revision_request(path):
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 100000:
+        raise ValueError('이 회차에 준비된 원문 대조 요청이 없습니다.')
+    raw = path.read_bytes()
     request = json.loads(raw)
-    if started.read_text() != request_sha256 or not isinstance(request, dict):
+    if not isinstance(request, dict):
+        raise ValueError('저장된 검증 요청 형식을 확인하세요.')
+    return request, hashlib.sha256(raw).hexdigest()
+
+
+def _started_revision_request(path):
+    started = path.with_suffix('.started')
+    if started.is_symlink() or not started.is_file() or started.stat().st_size != 64:
+        raise ValueError('이 회차의 수정 대본 검증 요청·실행 기록을 확인하세요.')
+    request, digest = _read_revision_request(path)
+    if started.read_text() != digest:
         raise ValueError('저장된 검증 요청과 실행 기록이 일치하지 않습니다.')
-    return request, request_sha256
+    return request, digest
 
 
 def read_applied_reassessment(scope_data: dict, script: ShortsScript) -> dict | None:
@@ -281,11 +341,19 @@ def read_applied_reassessment(scope_data: dict, script: ShortsScript) -> dict | 
     reassessment = decision['reassessment']
     if not isinstance(reassessment, dict) or decision.get('review_receipt_sha256') != script_draft_key(script):
         raise ValueError('원문 대조 이력과 현재 대본이 일치하지 않습니다.')
-    request, digest = _started_revision_request(episode_path(scope.episode_id))
+    request = None
+    for path in _revision_paths(scope.episode_id):
+        if os.path.lexists(path):
+            saved, digest = _started_revision_request(path)
+            if digest == reassessment.get('request_sha256'):
+                request = saved
+                break
+    if request is None:
+        raise ValueError('재평가에 연결된 검증 요청을 찾을 수 없습니다.')
     model_review = read_exact_review(reassessment.get('model_review_name'), reassessment.get('model_review_sha256'))
     verdict = model_review['verdict']
     note = reassessment.get('note')
-    if (digest != reassessment.get('request_sha256') or request.get('episode_id') != scope.episode_id
+    if (request.get('episode_id') != scope.episode_id
             or request.get('source_url') != script.source_url or model_review['script'] != decision['script']
             or model_review['script'].get('source_url') != script.source_url
             or model_review['source_excerpt'] != request.get('source_excerpt') or model_review['model'] != request.get('model')

@@ -98,6 +98,133 @@ class OperatingHandoffTests(unittest.TestCase):
         self.assertEqual(scoped.call_args.args[2][-3:], ['_validate-revision', sid, digest])
         self.assertEqual(scoped.call_args.kwargs, {'revision_sha256': digest})
 
+    def stopped_revision_fixture(self):
+        from shorts_maker.services import revision_validation as rv
+        from shorts_maker.services.audio_choices import save_audio_choices
+        from shorts_maker.services.work_drafts import WriterSource, save_work_draft
+        from test_gui_creation_flows import script as sample
+
+        record = self.queued_episode()
+        expected = self.manager.update_schedule(self.schedule['id'], {'last_result': 'music_selection_required'})
+        self.enterContext(patch.object(settings, 'scripts_dir', self.root / 'scripts'))
+        rejected = sample()
+        rejected.scenes = [rejected.scenes[0].model_copy(update={'scene_number': n}) for n in range(1, 6)]
+        rejected.mood = 'calm'
+        excerpt = '지상 횡단보도를 이용할 때 보행거리가 110미터입니다.'
+        save_work_draft(None, rejected.model_dump_json(), {},
+                        writer_source=WriterSource(source_url=rejected.source_url, excerpt=excerpt,
+                                                   episode_id=record['id']))
+        corrected = rejected.model_copy(deep=True)
+        corrected.scenes[0].script_text = excerpt
+        choices = {'tts_voice': 'nova', 'bgm_mood': 'auto', 'bgm_track': '', 'bgm_volume': 0}
+        for script in (rejected, corrected):
+            save_audio_choices(script, choices)
+        rv.prepare_recovery(self.manager, expected, rejected, rv.preview_recovery(self.manager, expected, rejected))
+        base = episode_path(record['id'])
+        request = base.with_suffix('.revision-request.json')
+        request.with_suffix('.started').write_text(hashlib.sha256(request.read_bytes()).hexdigest())
+        review, verdict = self.record_revision_rejection(rejected, excerpt, 'first')
+        failed = self.manager.update_schedule(expected['id'], {'last_result': 'planning_failed'})
+        return failed, base, rejected, corrected, excerpt, (request, request.with_suffix('.started'), review, verdict)
+
+    def record_revision_rejection(self, script, excerpt, name):
+        from shorts_maker.services.openai_models import PRIMARY_CHAT_MODEL
+
+        reviews = settings.scripts_dir / 'reviews'
+        reviews.mkdir(parents=True, exist_ok=True)
+        review, verdict = reviews / f'{name}.request.json', reviews / f'{name}.verdict.json'
+        review.write_text(json.dumps({'script': script.model_dump(), 'script_json_sha256': script_sha256(script.model_dump()),
+            'source_excerpt': excerpt, 'source_sha256': hashlib.sha256(excerpt.encode()).hexdigest(),
+            'validator_model': PRIMARY_CHAT_MODEL}))
+        verdict.write_text(json.dumps({'is_valid': False, 'reason': 'unsupported_claim', 'score': 68,
+                                       'feedback': '보행거리 표현을 다시 확인하세요.'}))
+        return review, verdict
+
+    def test_second_revision_can_pass_through_same_scoped_worker_and_preserves_first_rejection(self):
+        from shorts_maker.services import revision_validation as rv
+
+        current, base, _, corrected, excerpt, evidence = self.stopped_revision_fixture()
+        before = [p.read_bytes() for p in evidence]
+        preview = rv.preview_recovery(self.manager, current, corrected)
+        rv.prepare_recovery(self.manager, current, corrected, preview)
+        digest, candidate, _ = rv.prepared_revision(self.manager, current)
+        self.assertEqual(candidate, corrected)
+        self.assertNotEqual(digest, hashlib.sha256(before[0]).hexdigest())
+        current_path = base.with_suffix('.revision-request-02.json')
+        self.assertTrue(current_path.is_file())
+        with self.assertRaises(ValueError):
+            rv.prepare_recovery(self.manager, current, corrected, preview)
+
+        def child(command, cwd, env):
+            with patch.dict(os.environ, env), patch.object(settings, 'paid_production_enabled', True), patch.object(
+                    settings, 'openai_monthly_budget_usd', float(env['OPENAI_MONTHLY_BUDGET_USD'])), patch.object(
+                    rv.ScriptPlanner, '_validate_and_save', new=AsyncMock(return_value=corrected)) as validate:
+                rv.execute(self.manager, current['id'], digest)
+                validate.assert_awaited_once_with(corrected, {'content': excerpt})
+            return SimpleNamespace(returncode=0)
+
+        with patch.object(rv.ScriptPlanner, '__init__', return_value=None), patch('subprocess.run', side_effect=child):
+            run_scoped(self.manager, current['id'], rv.worker_command(self.manager, current['id'], digest),
+                       revision_sha256=digest)
+        saved = self.manager.get_schedule(current['id'])
+        self.assertEqual(saved['last_episode_id'], current['last_episode_id'])
+        self.assertEqual(saved['run_count'], current['run_count'])
+        self.assertEqual(saved['last_result'], 'script_review_pending')
+        self.assertEqual(saved['last_script'], corrected.model_dump())
+        self.assertEqual([p.read_bytes() for p in evidence], before)
+
+    def test_second_revision_blocks_duplicates_budget_and_incomplete_prior_results(self):
+        from shorts_maker.services import revision_validation as rv
+
+        current, base, rejected, corrected, _, evidence = self.stopped_revision_fixture()
+        with self.assertRaisesRegex(ValueError, '같은 출처의 수정'):
+            rv.preview_recovery(self.manager, current, rejected)
+        with patch.object(rv, 'budget_status', return_value={'remaining_usd': 0}):
+            with self.assertRaisesRegex(ValueError, '회차 또는 월 잔액'):
+                rv.preview_recovery(self.manager, current, corrected)
+        with patch.object(rv, 'episode_environment', return_value=({}, {'openai_remaining_usd': 0})):
+            with self.assertRaisesRegex(ValueError, '회차 또는 월 잔액'):
+                rv.preview_recovery(self.manager, current, corrected)
+        marker = base.with_suffix('.operation.pending.json')
+        marker.write_text('{}')
+        with self.assertRaisesRegex(ValueError, '실행.*대조'):
+            rv.preview_recovery(self.manager, current, corrected)
+        marker.unlink()
+        preview = rv.preview_recovery(self.manager, current, corrected)
+        rv.prepare_recovery(self.manager, current, corrected, preview)
+        digest = rv.prepared_revision(self.manager, current)[0]
+        with patch.object(rv, 'budget_status', return_value={'remaining_usd': 0}), patch('subprocess.run') as child:
+            with self.assertRaisesRegex(ValueError, '회차 또는 월 잔액'):
+                run_scoped(self.manager, current['id'], rv.worker_command(self.manager, current['id'], digest),
+                           revision_sha256=digest)
+            child.assert_not_called()
+        self.assertFalse(marker.exists())
+        self.assertFalse(base.with_suffix('.revision-request-02.started').exists())
+        evidence[-1].unlink()
+        with self.assertRaisesRegex(ValueError, '완료된 모델 미통과'):
+            rv.prepared_revision(self.manager, current)
+
+    def test_rejected_second_revision_exhausts_limit_and_preserves_owner_reassessment(self):
+        from shorts_maker.services import revision_validation as rv
+        from shorts_maker.services.audio_choices import load_audio_choices, save_audio_choices
+
+        current, base, _, corrected, excerpt, _ = self.stopped_revision_fixture()
+        rv.prepare_recovery(self.manager, current, corrected, rv.preview_recovery(self.manager, current, corrected))
+        digest = rv.prepared_revision(self.manager, current)[0]
+        base.with_suffix('.revision-request-02.started').write_text(digest)
+        self.record_revision_rejection(corrected, excerpt, 'second')
+        third = corrected.model_copy(update={'title': '보행거리의 범위를 명시한 새 수정본'})
+        save_audio_choices(third, load_audio_choices(corrected))
+        with self.assertRaisesRegex(ValueError, '최대 2회'):
+            rv.preview_recovery(self.manager, current, third)
+        owner = rv.preview_reassessment(self.manager, current, third)
+        self.assertEqual(owner['request_sha256'], digest)
+        self.assertEqual(owner['review']['name'], 'second.request.json')
+        rv.save_reassessment(self.manager, current, third, owner, '저장된 원문과 거리 표현을 확인했습니다.')
+        scope = {'schedule_id': current['id'], 'episode_id': current['last_episode_id'],
+                 'schedules_file': str(self.manager.filename.resolve())}
+        self.assertEqual(rv.read_applied_reassessment(scope, third)['rejected_score'], 68)
+
     def revision_fixture(self):
         from test_gui_creation_flows import script
         record = self.queued_episode()
