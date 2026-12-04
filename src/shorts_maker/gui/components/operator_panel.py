@@ -26,7 +26,7 @@ from shorts_maker.services.revision_validation import (
 )
 
 
-def render_operator_panel(state, manager, schedule, on_attached):
+def render_operator_panel(state, manager, schedule, on_attached, *, open_budget=None):
     readout, loading = {}, {'value': False}
     planning_preview = {'checking': False}
     planning_dialog = None
@@ -379,7 +379,12 @@ def render_operator_panel(state, manager, schedule, on_attached):
         if blockers := data.get('planning_monthly_blockers'):
             for blocker in blockers:
                 ui.label(blocker).classes('text-sm text-amber-200 break-words')
-            ui.label(PLANNING_BUDGET_GUIDANCE).classes('text-xs text-slate-300')
+            if open_budget:
+                ui.button('예산·예약 현황 열기', on_click=open_budget).props(
+                    'outline icon=account_balance_wallet').classes('min-h-[44px]')
+                ui.label('기준 사용액을 저장한 뒤 회차 상태를 새로고침하세요.').classes('text-xs text-slate-300')
+            else:
+                ui.label(PLANNING_BUDGET_GUIDANCE).classes('text-xs text-slate-300')
         if schedule.get('review_operator') != 'agent':
             ui.label('Studio 직접 실행 일정입니다. 월 장부·비주얼 상한을 사용하며 에이전트 회차 한도를 새로 만들지 않습니다.').classes('text-xs text-slate-400')
         elif not data.get('last_episode_id'):

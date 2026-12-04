@@ -105,7 +105,7 @@ class SessionAPISettingsUITests(unittest.IsolatedAsyncioTestCase):
                     (settings, 'gcp_project_id', 'first-project'),
                     (main_page, 'render_planning_tab', lambda *a, **k: None),
                     (main_page, 'render_episode_workspace', lambda *a, **k: None),
-                    (main_page, 'render_budget_panel', lambda: None),
+                    (main_page, 'render_budget_panel', lambda: (None, None)),
                 ):
                     stack.enter_context(patch.object(target, name, value))
                 notify = stack.enter_context(patch.object(ui, 'notify'))

@@ -253,7 +253,7 @@ class SavedMusicSelectorTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(settings, 'scripts_dir', Path(directory)), \
                 patch.object(settings, 'bgm_dir', Path(directory)), \
                 patch.object(main_page, 'get_session_state', return_value=state), \
-                patch.object(main_page, 'render_budget_panel'), patch.object(ui, 'notify'), \
+                patch.object(main_page, 'render_budget_panel', return_value=(None, None)), patch.object(ui, 'notify'), \
                 patch.object(core, 'loop', asyncio.get_running_loop()), client:
             filename = 'saved.json'
             (Path(directory) / filename).write_text(script.model_dump_json())
