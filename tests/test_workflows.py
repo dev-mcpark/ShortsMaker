@@ -99,6 +99,8 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("Event guides, discounts, openings, and promotional visits", prompt)
         self.assertIn("Do not turn an intended economic benefit into a measured outcome", prompt)
         self.assertIn("A niche mechanism alone", prompt)
+        self.assertIn("what a viewer unfamiliar with the place would want answered", prompt)
+        self.assertIn("a number with no observable consequence, leave it unselected", prompt)
         self.assertIn("select at most one of those leads", prompt)
         self.assertIn("one concise Korean clause", prompt)
         self.assertIn("차고지 아래 저류조가 폭우 때 물을 모읍니다.", prompt)

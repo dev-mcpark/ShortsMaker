@@ -1174,6 +1174,8 @@ class ReviewRegressions(unittest.TestCase):
         self.assertEqual(reserve.call_args.kwargs["source_url"], article.url)
         prompt = create.await_args.kwargs["messages"][0]["content"]
         self.assertIn("future service launch", prompt)
+        self.assertIn("what can be seen happening that answers the question", prompt)
+        self.assertIn("isolated improvement number without a concrete consequence", prompt)
         self.assertIn("completed project has only expected benefits", prompt)
         self.assertIn("exact, substantive sentence", prompt)
         self.assertIn("story_fit_evidence", prompt)

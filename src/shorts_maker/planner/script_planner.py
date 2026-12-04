@@ -362,6 +362,7 @@ class ScriptPlanner:
         5. **Uncertainty:** If the title and excerpt do not show the stakes or payoff, score conservatively and say what the article must verify.
         6. **Announcement vs. story:** Event guides, discounts, openings, and promotional visits are not strong explanatory stories by themselves. Score them 5 or below unless the supplied lead shows a specific problem or decision and an observed consequence beyond the organizer's plans or a visitor's enjoyment. Do not turn an intended economic benefit into a measured outcome.
         7. **Duplicate coverage:** If multiple publishers cover the same underlying event or decision, select at most one of those leads. Prefer the one with clearer details to verify in its original article; still score every supplied lead.
+        8. **Editorial angle:** Ask what a viewer unfamiliar with the place would want answered. Prefer a recognizable person or object doing something unexpected, a familiar problem with a surprising explanation, or a specific experience the viewer can see. Name the scene that could answer the question. A new facility or an isolated improvement number does not establish an angle by itself. If the only answer is a restatement of what opened or a number with no observable consequence, leave it unselected.
 
         {recent_context}
 

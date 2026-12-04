@@ -1358,6 +1358,10 @@ Studio presents the SDK-generated Google authorization URL without automatically
 
 An episode that stopped at music selection can run at most two validations of reviewed corrections. A completed first rejection admits one different correction of the same source. Preserve the original request and start marker. Bind the separate follow-up request to the prior review and verdict, the current episode and the exact candidate and source. Recheck the smaller of the provider-month and episode balances before dispatch. Missing or uncertain results keep the existing hold. A model pass advances to scene review. After a second rejection the existing owner reassessment can review a separate correction. The independent queue still hands work off to the operator, and the validator runs only from an explicit scoped request.
 
+## 2026-12-04 — Select for a viewer question with a visible answer
+
+The owner found the Seoul Station topic weak even before considering the edit. In the existing RSS scoring and source-analysis calls, ask what someone unfamiliar with the location would want answered and what recognizable action or visible change can answer it. An opening announcement or a bare improvement figure without a concrete consequence lacks that angle. Keep the existing no-selection outcome, source-text evidence and request caps. Public Shorts provide editorial references for the comparison, while source articles support the actual claims. See the [topic selection procedure](QUALITY_EVALUATION.md#benchmark-comparable-public-shorts).
+
 ## 2026-11-27 — Keep a complete local edit inside its episode
 
 When all current scene numbers have connected clips and the selected narration supplies every scene, use a fixed local-only edit through the existing episode launcher. The child requires provider calls disabled, a zero visual cap, and media paths within outputs. It runs the normal editor and technical checks. Keep the schedule, script review, execution marker and typed receipt checks so the edited file can be found again in the same episode. A paid request still needs current ledger checks, and uploading remains a separate action.
