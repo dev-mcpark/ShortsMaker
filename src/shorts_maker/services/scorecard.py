@@ -112,6 +112,25 @@ def summarize(outputs_dir: Path, review_file: Path) -> dict:
             row[PUBLIC_FIELD] = release
             reviews[path] = row
 
+    published_cuts = []
+    for path, row in sorted(reviews.items()):
+        report = reports[path]
+        if (row[PUBLIC_FIELD] != "yes" or not report.get("youtube_id")
+                or report.get("quality_passed") is not True):
+            continue
+        views, engaged, duration = _retention(row)
+        if views is None or engaged is None or duration is None:
+            continue
+        published_cuts.append({
+            "youtube_id": report["youtube_id"],
+            "title": report.get("title"),
+            "source_url": report.get("source_url"),
+            "editorial_verdict": row["accepted"].strip().lower() or None,
+            "views": int(views),
+            "engaged_views": int(engaged),
+            "average_view_duration_seconds": duration,
+        })
+
     grouped = defaultdict(lambda: defaultdict(list))
     for path, report in reports.items():
         if (report.get("production_mode") in {"image", "hybrid"}
@@ -265,6 +284,7 @@ def summarize(outputs_dir: Path, review_file: Path) -> dict:
             "revenue_usd": round(editorial_revenue, 4)
             if editorial_revenue_count == editorial_outcome_count else None,
         } if editorial_outcome_count else None,
+        "published_cuts_7d": published_cuts,
         "complete_7d_outcome_pairs": outcome_pairs,
         "complete_7d_revenue_pairs": revenue_pairs,
         "outcomes_7d": {

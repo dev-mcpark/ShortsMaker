@@ -134,11 +134,12 @@ class ScorecardTests(unittest.TestCase):
             reviews = outputs / "reviews.csv"
             for name, uploaded in (("billed", True), ("unbilled", True),
                                    ("private_review", False), ("uploaded_private", True),
-                                   ("rejected", True)):
+                                   ("rejected", True), ("published_pending", True),
+                                   ("incomplete", True), ("failed", True)):
                 (outputs / f"{name}.production.json").write_text(json.dumps({
                     "schema_version": 1, "script_key": name,
                     "production_mode": "video", "paired_comparison_eligible": False,
-                    "quality_passed": True,
+                    "quality_passed": name != "failed",
                     "youtube_id": name if uploaded else None,
                 }), encoding="utf-8")
             init_reviews(outputs, reviews)
@@ -146,10 +147,13 @@ class ScorecardTests(unittest.TestCase):
                 rows = list(csv.DictReader(file))
             for row in rows:
                 name = Path(row["report_path"]).name.split(".")[0]
-                row.update(accepted="no" if name == "rejected" else "yes",
+                verdict = {"rejected": "no", "published_pending": "", "failed": "no"}
+                row.update(accepted=verdict.get(name, "yes"),
                            views_7d="100", engaged_views_7d="100", average_view_duration_seconds_7d="20")
-                if name in {"billed", "unbilled"}:
+                if name not in {"private_review", "uploaded_private"}:
                     row["public_release_confirmed"] = "yes"
+                if name == "incomplete":
+                    row["engaged_views_7d"] = ""
                 if name == "billed":
                     row.update(billed_cost_usd="0.2", revenue_usd_7d="0.01")
                 if name == "unbilled":
@@ -165,6 +169,10 @@ class ScorecardTests(unittest.TestCase):
                 "complete_videos": 2, "views": 200, "engaged_views": 200,
                 "average_view_duration_seconds": 25.0,
                 "complete_revenue_videos": 1, "revenue_usd": None,
+            })
+            self.assertEqual({cut["youtube_id"]: cut["editorial_verdict"]
+                              for cut in summary["published_cuts_7d"]}, {
+                "billed": "yes", "published_pending": None, "rejected": "no", "unbilled": "yes",
             })
 
     def test_unpaired_automatic_runs_are_counted_as_editorial_cuts(self):

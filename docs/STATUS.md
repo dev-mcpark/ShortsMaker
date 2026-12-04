@@ -1,6 +1,6 @@
 # Current status
 
-Updated: 2026-12-04. This file owns the active milestone and known limits. Code and tests remain the final evidence.
+Updated: 2026-12-05. This file owns the active milestone and known limits. Code and tests remain the final evidence.
 
 ## Goal and milestones
 
@@ -44,6 +44,8 @@ The November 18 slot produced the Namdaemun review copy, which the owner publish
 | 5. Sustainable publishing and iterative development | First scheduled copy needs improvement after owner review; chat-model comparison/access and billed allocation open; no accepted recurring series | Meet the initial product and operational acceptance above: a usable deployed app and three consecutive accepted private-upload cycles within approved budgets, with evidence-based improvements, verification, and shared handoff after each cycle. Code repairs are allowed and tracked. Continue recurring operations after setup validation. |
 
 ## Current evidence and limits
+
+- **2026-12-05 carry own-channel outcomes into topic selection.** Compared three exact published cuts across each one's first seven Pacific reporting dates. Added the verified Jamsu and Namdaemun observations to the private CSV while retaining their distinct owner-review states. The city-market cut shows a queue early and later shows the food and people eating. Keep the question-and-visible-payoff hypothesis for a future comparable release. The cuts vary in length and treatment, so the comparison is too small to favor one theme or attribute the difference. The existing active daily check now uses the `published_cuts_7d` view before the next brief. This view includes released pending-verdict cuts while acceptance is counted separately. All 855 offline tests passed, and the real local scorecard returned the three matched records. The nearby Seoul Station review remains a private editorial outcome. [Private reports and scene observations](../outputs/evaluation/first_reporting_week_review_20261205/review.json).
 
 - **2026-12-04 select topics with a visible answer.** The owner also found the Seoul Station premise weak. Playback samples of the Seoul City Hall observatory and 14F's Namdaemun shopkeeper and Jeju haenyeo Shorts showed three useful subject choices: an experience that can be shown, a person doing something observable, and an unexpected combination. The longer 14F cuts informed topic choice; their displayed lifetime counts do not establish comparable retention. The existing RSS scorer and article analyzer now ask for a question a nonlocal viewer would care about and a visible, source-backed answer. All 855 offline tests passed. The public reference notes and source shortlist include a potential winter sleep-contest explainer, with the 2025 event separated from the announced 2026 rules. The shortlist starts no episode. Live model selection and its effect on viewers remain unverified. [Local benchmark notes](../outputs/evaluation/operating_slot_20261202/topic_selection_benchmark_20261204.json).
 

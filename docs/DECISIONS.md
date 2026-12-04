@@ -1362,6 +1362,10 @@ An episode that stopped at music selection can run at most two validations of re
 
 The owner found the Seoul Station topic weak even before considering the edit. In the existing RSS scoring and source-analysis calls, ask what someone unfamiliar with the location would want answered and what recognizable action or visible change can answer it. An opening announcement or a bare improvement figure without a concrete consequence lacks that angle. Keep the existing no-selection outcome, source-text evidence and request caps. Public Shorts provide editorial references for the comparison, while source articles support the actual claims. See the [topic selection procedure](QUALITY_EVALUATION.md#benchmark-comparable-public-shorts).
 
+## 2026-12-05 — Use public outcomes independently of editorial adoption
+
+A published episode with a pending adoption decision can still inform topic choice. List confirmed releases with completed reporting-week data per cut in the private scorecard. Preserve the accepted-video and billed-cost cohorts. Use reach, the initial viewing decision and the rest of the viewing session as separate observations. Keep one tested change in the next brief, and promote a pattern into the standing selection criteria after it repeats across comparable releases. Store measured figures privately and pass editorial observations to the existing planner as applicable.
+
 ## 2026-11-27 — Keep a complete local edit inside its episode
 
 When all current scene numbers have connected clips and the selected narration supplies every scene, use a fixed local-only edit through the existing episode launcher. The child requires provider calls disabled, a zero visual cap, and media paths within outputs. It runs the normal editor and technical checks. Keep the schedule, script review, execution marker and typed receipt checks so the edited file can be found again in the same episode. A paid request still needs current ledger checks, and uploading remains a separate action.
