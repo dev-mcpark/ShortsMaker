@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 
 from scripts.operate_schedule import run_scoped
 from shorts_maker.planner.models import ShortsScript, VideoScene
-from shorts_maker.services import google_budget, openai_budget
+from shorts_maker.services import google_budget, openai_budget, operating_budget
 from shorts_maker.services import scheduled_planning
 from shorts_maker.services.operating_status import operator_status, schedule_sha256
 from shorts_maker.services.work_drafts import script_draft_key
@@ -245,7 +245,7 @@ class OperatingHandoffTests(unittest.TestCase):
             return record
         def invoke():
             return run_scoped(self.manager, self.schedule['id'], [sys.executable, '-c', 'pass'], planning=True)
-        with patch('scripts.operate_schedule.begin_episode', side_effect=begin), \
+        with patch.object(operating_budget, 'begin_episode', side_effect=begin), \
                 patch('scripts.operate_schedule.subprocess.run', return_value=SimpleNamespace(returncode=0)) as child:
             with ThreadPoolExecutor(max_workers=2) as pool:
                 first = pool.submit(invoke)
@@ -269,7 +269,7 @@ class OperatingHandoffTests(unittest.TestCase):
     def test_planning_snapshot_recheck_happens_before_baseline_or_child(self):
         expected = self.pending_schedule()
         before = self.manager.filename.read_bytes()
-        with patch('scripts.operate_schedule.begin_episode') as begin, patch('scripts.operate_schedule.subprocess.run') as child:
+        with patch.object(operating_budget, 'begin_episode') as begin, patch('scripts.operate_schedule.subprocess.run') as child:
             with self.assertRaises(ValueError):
                 run_scoped(self.manager, expected['id'], [sys.executable, '-c', 'pass'],
                            planning=True, expected_schedule_sha256='old dialog')
@@ -529,6 +529,39 @@ class OperatingHandoffTests(unittest.TestCase):
         _, status = episode_environment(record)
         self.assertEqual(status['openai_remaining_usd'], .01)
         self.assertEqual(status['google_new_reserved_krw'], 480)
+
+    def test_reservation_rolls_back_if_provider_month_changes_at_transaction_start(self):
+        cases = (
+            (google_budget, 'SHORTSMAKER_GOOGLE_BUDGET_PERIOD',
+             lambda: google_budget.reserve_google_output('video', 'veo-3.1-lite-generate-001', 4)),
+            (openai_budget, 'SHORTSMAKER_OPENAI_BUDGET_PERIOD',
+             lambda: openai_budget.reserve_openai_speech('tts-1', '검토할 문장')),
+        )
+        for provider, pin, reserve in cases:
+            reserve()
+            original_connect = provider._connect_existing
+            before = provider._database_path().read_bytes()
+            for scoped in (False, True):
+                with self.subTest(provider=provider.__name__, scoped=scoped), patch.dict(os.environ), patch.object(
+                        provider, '_period', return_value='2026-10') as period:
+                    os.environ.pop(pin, None)
+                    if scoped:
+                        os.environ[pin] = '2026-10'
+
+                    def connect_at_boundary():
+                        db = original_connect()
+
+                        def advance_clock(statement):
+                            if statement == 'BEGIN IMMEDIATE':
+                                period.return_value = '2026-11'
+
+                        db.set_trace_callback(advance_clock)
+                        return db
+
+                    with patch.object(provider, '_connect_existing', side_effect=connect_at_boundary):
+                        with self.assertRaisesRegex(RuntimeError, '기준 월이 바뀌었습니다'):
+                            reserve()
+                    self.assertEqual(provider._database_path().read_bytes(), before)
 
     def test_explicit_cap_extension_preserves_spend_and_future_default(self):
         record = self.queued_episode()

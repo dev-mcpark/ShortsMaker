@@ -82,7 +82,9 @@ class TokenSafetyTests(TestCase):
         flow.authorization_url.return_value = (URL, 'original-state')
         creds = SimpleNamespace(valid=True, to_json=lambda: '{"saved":"fixture"}')
         def local_server(**options):
-            self.assertEqual(options, {'port': 0, 'timeout_seconds': 300, 'authorization_prompt_message': None})
+            self.assertEqual(options, {
+                'port': 0, 'timeout_seconds': 300, 'authorization_prompt_message': None, 'open_browser': False,
+            })
             self.assertEqual(flow.authorization_url(), (URL, 'original-state'))
             return creds
         flow.run_local_server.side_effect = local_server
@@ -100,6 +102,7 @@ class TokenSafetyTests(TestCase):
                 patch.object(youtube.InstalledAppFlow, 'from_client_secrets_file', return_value=flow):
             with self.assertRaises(youtube.YouTubeAuthRequired):
                 self.uploader.get_authenticated_service()
+        flow.run_local_server.assert_called_once_with(port=0, timeout_seconds=300)
         self.assertEqual(self.token.read_bytes(), old)
 
     def test_auth_command_emits_only_safe_events_and_never_uploads(self):
@@ -197,6 +200,16 @@ class ConnectionProcessTests(IsolatedAsyncioTestCase):
         self.assertEqual(process.terminated, 1)
         self.assertFalse(connection.running)
         self.assertNotIn('DO_NOT_ECHO', connection.message)
+        self.assertEqual(connection.authorization_url, '')
+
+    async def test_saved_auth_check_rejects_an_unexpected_login_url(self):
+        connection = YouTubeConnection()
+        process = FakeProcess([{'event': 'authorization_url', 'url': URL}])
+        with patch('shorts_maker.services.youtube_connection.asyncio.create_subprocess_exec',
+                   new_callable=AsyncMock, return_value=process):
+            await connection.run(interactive=False)
+        self.assertEqual(process.terminated, 1)
+        self.assertFalse(connection.checked_at)
         self.assertEqual(connection.authorization_url, '')
 
     async def test_authentication_deadline_stops_owned_child_and_retains_unknown_state(self):

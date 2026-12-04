@@ -45,7 +45,7 @@ class BudgetPanelTests(IsolatedAsyncioTestCase):
 
     def render(self):
         with self.client, ui.column() as root, patch.object(ui, 'timer'):
-            refresh = budget_panel.render_budget_panel()
+            refresh, _ = budget_panel.render_budget_panel()
         return root, refresh
 
     async def refresh(self, refresh):

@@ -57,7 +57,7 @@ class YouTubeConnection:
             raise ValueError('진행 중인 인증 작업이 끝난 뒤 확인하세요.')
         self.running = True
         self.authorization_url = self.checked_at = ''
-        self.message = 'Google 로그인 대기 중 · 기본 브라우저를 확인하세요.' if interactive else '저장된 인증을 확인하고 있습니다.'
+        self.message = 'Google 로그인 주소를 준비하고 있습니다.' if interactive else '저장된 인증을 확인하고 있습니다.'
         self._cancel = asyncio.Event()
         process, reader, cancelled = None, None, None
         ready, error_code, stop_message = False, '', ''
@@ -77,7 +77,10 @@ class YouTubeConnection:
                     if not isinstance(event, dict):
                         continue
                     if event.get('event') == 'authorization_url':
+                        if not interactive:
+                            raise ValueError('저장된 인증 확인 중 로그인 주소를 받았습니다.')
                         self.authorization_url = validate_authorization_url(event['url'])
+                        self.message = '로그인 주소가 준비됐습니다. 같은 Mac에서 일반 브라우저로 열어 주세요.'
                     elif event.get('event') == 'ready':
                         ready = True
                     elif event.get('event') == 'error':
@@ -88,8 +91,9 @@ class YouTubeConnection:
             cancelled = asyncio.create_task(self._cancel.wait())
             done, _ = await asyncio.wait((reader, cancelled), timeout=AUTH_TIMEOUT_SECONDS, return_when=asyncio.FIRST_COMPLETED)
             if reader not in done:
-                stop_message = ('인증 대기 시간이 끝났습니다. 로그인·승인과 저장된 인증 상태를 확인하세요.' if not done
+                stop_message = ('인증 대기 시간이 끝났습니다. 연결이 필요하면 업로드 계정 연결에서 새 주소를 받으세요.' if not done
                                 else '인증 대기를 취소했습니다. 저장된 인증 상태는 확인 버튼으로 다시 점검하세요.')
+                self.authorization_url = ''
                 self.message = '인증 대기를 종료하고 있습니다.'
                 return
             code = await reader

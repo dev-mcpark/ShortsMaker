@@ -1,6 +1,6 @@
 """Schedule Management 탭 컴포넌트"""
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 import re
 from typing import TYPE_CHECKING
@@ -75,7 +75,10 @@ def _schedule_readiness_messages() -> list[str]:
     return messages
 
 
-def render_scheduling_tab(state: 'AppState', open_workspace: Callable[[], None] | None = None) -> None:
+def render_scheduling_tab(
+    state: 'AppState', open_workspace: Callable[[], None] | None = None, *,
+    open_budget: Callable[[], Awaitable[None]] | None = None,
+) -> None:
     """Schedule Management 탭 렌더링"""
     media_source = media_sources(ui.context.client)
 
@@ -354,8 +357,11 @@ def render_scheduling_tab(state: 'AppState', open_workspace: Callable[[], None] 
 
                                             if (schedule.get('review_operator') == 'agent'
                                                     or schedule.get('last_result') == 'script_review_pending'):
-                                                render_operator_panel(state, schedule_manager, schedule,
-                                                                      lambda: (safe_refresh(schedule_list), safe_refresh(history_list)))
+                                                render_operator_panel(
+                                                    state, schedule_manager, schedule,
+                                                    lambda: (safe_refresh(schedule_list), safe_refresh(history_list)),
+                                                    open_budget=open_budget,
+                                                )
                                             with ui.row().classes('gap-4'):
                                                 with ui.row().classes('items-center gap-1'):
                                                     ui.icon('schedule', size='xs').classes('text-amber-400')

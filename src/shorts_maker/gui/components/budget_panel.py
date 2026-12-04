@@ -123,7 +123,21 @@ def render_budget_panel():
             if not root.is_deleted:
                 safe_refresh(balances)
 
-    with ui.expansion('예산·예약 현황', icon='account_balance_wallet').classes('w-full') as root:
+    async def reveal():
+        if root.is_deleted:
+            return
+        root.open()
+        ui.run_javascript(f'''
+            requestAnimationFrame(() => {{
+                const panel = document.getElementById('c{root.id}');
+                panel?.focus({{preventScroll: true}});
+                panel?.scrollIntoView({{block: 'start', inline: 'nearest'}});
+            }});
+        ''')
+        await refresh()
+
+    with ui.expansion('예산·예약 현황', icon='account_balance_wallet').props(
+            'tabindex=-1 aria-label="예산·예약 현황"').classes('w-full') as root:
         ui.label('프로그램의 보수적인 예약 추정입니다. 공급자 실제 청구액·결제 잔액은 별도로 확인하세요.').classes('text-xs text-slate-400')
         balances()
         ui.button('장부 새로고침', on_click=refresh).props('flat icon=refresh').bind_enabled_from(
@@ -132,4 +146,4 @@ def render_budget_panel():
         ui.label('월 여유는 회차 한도나 새 제작 승인이 아닙니다. 예약 운영은 별도 회차 한도를 함께 적용합니다.').classes('text-xs text-amber-200')
         ui.label('이 화면은 조회 시점의 값입니다. 요청 전 실제 잔액은 서비스에서 다시 검사하며 실패·불확실 요청의 예약도 유지됩니다.').classes('text-xs text-slate-400')
     ui.timer(0.1, refresh, once=True)
-    return refresh
+    return refresh, reveal

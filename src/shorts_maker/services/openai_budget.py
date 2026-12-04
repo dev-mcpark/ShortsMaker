@@ -138,6 +138,10 @@ def _reserve(model: str, amount: Decimal, source_url: str | None = None) -> str 
                 "VALUES (?, ?, ?, ?, ?, ?)",
                 (request_id, period, model, reserve, datetime.now(timezone.utc).isoformat(), source_url),
             )
+            # Check again while a month change still rolls back the uncommitted reservation.
+            if _configured_period() != period:
+                raise OpenAIBudgetExceeded(
+                    "OPENAI_BUDGET_EXCEEDED: 예약 중 OpenAI 기준 월이 바뀌었습니다. 새 월 잔여액을 다시 확인하세요.")
     except (OSError, sqlite3.Error) as error:
         raise OpenAIBudgetExceeded("OPENAI_BUDGET_EXCEEDED: 비용 장부에 접근할 수 없습니다.") from error
     return request_id

@@ -103,7 +103,7 @@ def render_main_page() -> None:
                 ui.label('제작 설정').classes('text-xs font-bold text-slate-400 uppercase tracking-widest mb-4')
                 ui.label('음성·음악·화면 변경은 새 편집에 적용됩니다. 완성본 미리보기는 재편집해야 바뀝니다.').classes(
                     'text-xs text-slate-400 leading-relaxed mb-3')
-                render_budget_panel()
+                _, open_budget = render_budget_panel()
 
                 # Generation Mode
                 ui.label('화면 구성 방식').classes('text-[10px] text-slate-400 font-semibold mb-1')
@@ -354,7 +354,7 @@ def render_main_page() -> None:
                             ui.icon('schedule', size='xs').classes('text-amber-400')
                             ui.label('예약 운영').classes('text-sm font-bold text-white')
                         with ui.element('div').classes('w-full flex-grow overflow-auto p-3 lg:p-6'):
-                            render_scheduling_tab(state, lambda: select_view('workspace'))
+                            render_scheduling_tab(state, lambda: select_view('workspace'), open_budget=open_budget)
 
                     elif state.current_view == 'publishing':
                         with ui.element('div').classes('w-full bg-slate-900 border-b border-slate-800 px-6 py-3 flex items-center gap-2 shrink-0'):
@@ -386,7 +386,7 @@ def render_main_page() -> None:
 소스 방식·기사 URL·분야와 무료 조회 결과는 메뉴 이동 시 유지됩니다. 소스 입력은 **작업 초안 새 사본 저장**으로 보관하고 **선택한 작업 초안 열기**로 복원할 수 있습니다. 무료 조회 결과 목록은 재시작 후 복원하지 않으며 타이핑 자동저장은 아닙니다.
 
 ### YouTube 연결만 확인하거나 복구하기
-**완성본·업로드 → YouTube 업로드 연결 → 저장된 인증 확인**은 로그인 창을 열지 않고 저장된 인증을 확인·갱신합니다. 연결이 필요하면 **업로드 계정 연결**을 누르고 Studio가 실행 중인 Mac의 브라우저에서 기존 채널 계정과 업로드 권한을 확인하세요. 창이 보이지 않으면 **로그인 창 직접 열기**를 사용하세요.
+**완성본·업로드 → YouTube 업로드 연결 → 저장된 인증 확인**은 로그인 창을 열지 않고 저장된 인증을 확인·갱신합니다. 연결이 필요하면 **업로드 계정 연결 → 로그인 주소 복사**를 누르세요. 복사한 주소를 Studio가 실행 중인 Mac의 Safari나 일반 Chrome에 붙여넣고 기존 채널 계정으로 업로드 권한에 동의하세요.
 
 **인증 대기 취소**로 대기를 끝낼 수 있으며 최대 대기는 5분입니다. 메뉴를 이동해도 진행 상태를 다시 확인할 수 있습니다. 연결은 영상을 업로드하거나 대기 중인 제작을 재개하지 않습니다. OAuth 클라이언트 파일이 없다면 기존 데스크톱 클라이언트의 `client_secrets.json` 설정을 복원하세요. 기본 위치는 `config/credentials/`이며 기존 루트 파일도 탐색합니다. 설치 세부 사항은 저장소 README의 YouTube 설정 안내를 확인하세요.
 

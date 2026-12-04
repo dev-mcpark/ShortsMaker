@@ -103,19 +103,20 @@ class ScheduleManager:
             scheduler.shutdown(wait=False)
             self.logger.info("Scheduler stopped")
 
+    def _owns_enabled_clock_job(self, schedule: dict) -> bool:
+        is_agent_schedule = schedule.get('review_operator') == 'agent'
+        return bool(schedule.get('enabled', True)) and is_agent_schedule == self.queue_only
+
     def _load_and_register_jobs(self):
         """저장된 스케줄을 로드하여 작업 등록"""
-        schedules = self.load_schedules()
-        for schedule in schedules:
-            if schedule.get('enabled', True) and (not self.queue_only or schedule.get('review_operator') == 'agent'):
-                self._register_job(schedule)
+        for schedule in self.load_schedules():
+            self._register_job(schedule)
 
     def sync_jobs(self):
         """Reload external review changes without replacing an unchanged clock trigger."""
         if not self._scheduler_running:
             return
-        desired = {s['id']: s for s in self.load_schedules() if s.get('enabled', True)
-                   and (not self.queue_only or s.get('review_operator') == 'agent')}
+        desired = {s['id']: s for s in self.load_schedules() if self._owns_enabled_clock_job(s)}
         jobs = {job.id: job for job in self._scheduler.get_jobs()}
         for job_id in jobs.keys() - desired.keys():
             self._unregister_job(job_id)
@@ -155,9 +156,10 @@ class ScheduleManager:
 
     async def queue_overdue(self):
         """Recover at most the latest due slot, recording skipped slots without paying or replaying them."""
+        if not self.queue_only:
+            return
         for schedule in self.load_schedules():
-            if (schedule.get('enabled') and schedule.get('review_operator') == 'agent'
-                    and self._due_slot(schedule)):
+            if self._owns_enabled_clock_job(schedule) and self._due_slot(schedule):
                 await self._execute_pipeline(schedule)
 
     def load_schedules(self) -> List[Dict[str, Any]]:
@@ -809,7 +811,7 @@ class ScheduleManager:
 
     def _register_job(self, schedule: Dict[str, Any]):
         """APScheduler에 작업 등록"""
-        if not self._scheduler:
+        if not self._scheduler or not self._owns_enabled_clock_job(schedule):
             return
 
         try:
@@ -879,6 +881,24 @@ class ScheduleManager:
                 connection.close()
 
     async def _execute_pipeline_serial(self, schedule: Dict[str, Any], *, operator: bool = False):
+        schedule = self.get_schedule(schedule['id'])
+        if schedule is None:
+            return
+        if not operator:
+            if not self._owns_enabled_clock_job(schedule):
+                return
+            if self.queue_only:
+                slot = self._due_slot(schedule)
+                if slot is None:
+                    return
+                now = datetime.now().isoformat()
+                self.update_schedule(schedule['id'], {
+                    'last_run': now, 'queued_at': now, 'run_count': schedule.get('run_count', 0) + 1,
+                    'last_result': 'operator_pending', 'enabled': False, **slot,
+                })
+                return
+
+        # The clock above needs only the schedule store, even while production code is changing.
         from shorts_maker.planner.script_planner import ScriptPlanner
         from shorts_maker.services.operating_budget import episode_new_visual_plan
         from shorts_maker.services.production_service import ProductionService
@@ -888,9 +908,6 @@ class ScheduleManager:
         from shorts_maker.utils.bgm_manager import BGMManager
         from shorts_maker.utils.config import settings
 
-        schedule = self.get_schedule(schedule['id'])
-        if schedule is None:
-            return
         if operator:
             if (schedule.get('enabled') or schedule.get('review_operator') != 'agent'
                     or schedule.get('last_result') != 'operator_pending'
@@ -910,21 +927,6 @@ class ScheduleManager:
                     ) from None
                 if schedule.get('planning_auth_required'):
                     self.update_schedule(schedule['id'], {'planning_auth_required': False})
-        else:
-            if not schedule.get('enabled', True):
-                return
-            if schedule.get('review_operator') == 'agent':
-                slot = self._due_slot(schedule)
-                if slot is None:
-                    return
-                now = datetime.now().isoformat()
-                self.update_schedule(schedule['id'], {
-                    'last_run': now, 'queued_at': now, 'run_count': schedule.get('run_count', 0) + 1,
-                    'last_result': 'operator_pending', 'enabled': False, **slot,
-                })
-                return
-            if self.queue_only:
-                return
         if schedule.get('last_result') == 'script_review_pending':
             self.update_schedule(schedule['id'], {'enabled': False})
             return

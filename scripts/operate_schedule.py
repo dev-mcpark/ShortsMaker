@@ -13,17 +13,14 @@ import sys
 import uuid
 from pathlib import Path
 
-from shorts_maker.services.operating_budget import begin_episode, episode_environment, episode_path, load_episode
-from shorts_maker.services.operating_status import operator_status, schedule_sha256
 from shorts_maker.services.queue_host_status import write_host_status
-from shorts_maker.services.scheduled_planning import planning_worker_command
-from shorts_maker.services.scheduled_script_history import current_revision_copy
-from shorts_maker.services.studio_episode_action import write_message
 from shorts_maker.utils.config import PROJECT_ROOT, settings
 from shorts_maker.utils.scheduler import ScheduleManager
 
 
 def active_episode(manager, schedule_id):
+    from shorts_maker.services.operating_budget import load_episode
+
     schedule = manager.get_schedule(schedule_id)
     if (not schedule or schedule.get('review_operator') != 'agent' or schedule.get('enabled')
             or schedule.get('last_result') not in {'operator_pending', 'script_review_pending'}):
@@ -33,6 +30,11 @@ def active_episode(manager, schedule_id):
 
 def run_scoped(manager, schedule_id, command, *, planning=False, expected_schedule_sha256=None,
                studio_request=None, request_sha256=None, revision_sha256=None):
+    from shorts_maker.services.operating_budget import begin_episode, episode_environment, episode_path
+    from shorts_maker.services.operating_status import schedule_sha256
+    from shorts_maker.services.scheduled_script_history import current_revision_copy
+    from shorts_maker.services.studio_episode_action import write_message
+
     lock_path = manager.filename.with_name(f'{manager.filename.name}.lock.sqlite3')
     connection = sqlite3.connect(lock_path, timeout=0, isolation_level=None)
     try:
@@ -193,13 +195,16 @@ def main():
     elif args.action == 'serve':
         asyncio.run(serve(manager))
     elif args.action == 'status':
+        from shorts_maker.services.operating_status import operator_status
         for schedule in manager.load_schedules():
             if schedule.get('review_operator') == 'agent':
                 print(json.dumps(operator_status(schedule), ensure_ascii=False))
     elif args.action == 'plan':
+        from shorts_maker.services.scheduled_planning import planning_worker_command
         raise SystemExit(run_scoped(manager, args.schedule_id, planning_worker_command(manager, args.schedule_id),
                                     planning=True, expected_schedule_sha256=args.expected_schedule_sha256))
     elif args.action == '_plan':
+        from shorts_maker.services.operating_budget import episode_environment, episode_path
         schedule, record = active_episode(manager, args.schedule_id)
         expected, _ = episode_environment(record)
         if (settings.google_monthly_budget_krw > int(expected['GOOGLE_MONTHLY_BUDGET_KRW'])
@@ -237,6 +242,7 @@ def main():
         raise SystemExit(run_scoped(manager, args.schedule_id, command,
                                    studio_request=args.studio_request, request_sha256=args.request_sha256))
     elif args.action == 'resume-after-review':
+        from shorts_maker.services.operating_status import operator_status
         current = manager.resume_after_video_review(args.schedule_id, args.video_path,
             expected_schedule_sha256=args.expected_schedule_sha256, note=args.note)
         print(json.dumps(operator_status(current), ensure_ascii=False))

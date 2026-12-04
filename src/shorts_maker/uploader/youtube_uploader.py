@@ -121,7 +121,8 @@ class YouTubeUploader:
                 flow.authorization_url = authorization_url
                 options = {'port': 0, 'timeout_seconds': AUTH_TIMEOUT_SECONDS}
                 if on_authorization_url:
-                    options['authorization_prompt_message'] = None
+                    # Studio displays the link so the owner can choose a supported browser.
+                    options.update(open_browser=False, authorization_prompt_message=None)
                 creds = flow.run_local_server(**options)
 
             if not creds or not creds.valid:

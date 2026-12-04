@@ -161,6 +161,9 @@ def reserve_google_output(mode: str, model: str, duration_seconds: int = 0,
                 (request_id, period, model, str(estimate), amount, "reserved",
                  datetime.now(timezone.utc).isoformat(), source_url),
             )
+            # Acquiring the ledger lock or writing the row can outlast the initial month check.
+            if _budget_period() != period:
+                raise RuntimeError("GOOGLE_BUDGET_EXCEEDED: 예약 중 Google 기준 월이 바뀌었습니다. 새 월 잔여액을 다시 확인하세요.")
     except (OSError, sqlite3.Error) as error:
         raise RuntimeError("GOOGLE_BUDGET_EXCEEDED: 비용 장부에 접근할 수 없습니다.") from error
     return request_id

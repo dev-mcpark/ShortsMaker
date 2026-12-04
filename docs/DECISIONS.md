@@ -1334,7 +1334,25 @@ Copy the selected MP4 to private staging and verify those exact bytes before sub
 
 Pin Google and OpenAI to the respective verified calendar months used to calculate a scoped worker's ceilings. Reject a reservation when its provider month changes. A subsequent checked run recalculates the current-month ceilings from the same cumulative episode baseline. Revert a narration checkpoint only for a known denial of the first reservation before any speech submission.
 
+2026-12-01 update. Recheck the provider month inside each write transaction before committing its new reservation. This also applies to direct production, since a month can change during the SQLite lock wait. Roll back the proposed row and require a new check. Preserve existing reservations and any previously submitted attempt.
+
 Serialize schedule creation and deletion with the existing SQLite transition lock. Reject a waiting script only if the displayed schedule is current and no unresolved operation or saved private upload needs the existing recovery path. A rejected script stays in history.
+
+## 2026-11-30 — Give each schedule to its designated clock
+
+Register and synchronize agent schedules only in the queue-only host. Register Studio direct schedules only in Studio's own clock. Recheck the current schedule's ownership and enabled state after taking the existing execution lock so a stale callback cannot dispatch another clock's work. Only the queue-only clock scans overdue agent slots. Explicit episode planning keeps its existing admission and worker.
+
+## 2026-12-02 — Show missing current-month openings at the queued handoff
+
+Use the same read-only provider checks for the pending episode status and the planning confirmation. Each provider's month, incomplete opening or other budget problem can be seen before anyone tries to start planning, including when the queue has yet to assign an episode budget record. The status does not create a reservation, start authentication or dispatch planning.
+
+## 2026-12-03 — Queue scheduled work without loading the production stack
+
+Keep planning, editing, ledger and upload imports out of the clock's startup and due-slot handoff. The independent host can recover a due slot from the schedule store even when a production module is unavailable. Explicit operator and Studio direct production keep their existing validation and imports when they execute.
+
+## 2026-12-04 — Let the owner choose the browser for Studio OAuth
+
+Studio presents the SDK-generated Google authorization URL without automatically opening a browser. The owner copies it into a supported desktop browser on the Studio Mac, which can reach the SDK's loopback callback. The same SDK flow, upload scope, state, PKCE and private token storage apply. Remove the transient URL on cancel or timeout, and show a link for browsers that deny clipboard writes. Explicit standalone terminal authentication keeps its existing browser launch. [Google's supported-browser guidance](https://support.google.com/accounts/answer/7675428?co=GENIE.Platform%3DDesktop&hl=en).
 
 ## 2026-11-27 — Keep a complete local edit inside its episode
 
