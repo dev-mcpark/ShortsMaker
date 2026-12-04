@@ -1366,6 +1366,10 @@ The owner found the Seoul Station topic weak even before considering the edit. I
 
 A published episode with a pending adoption decision can still inform topic choice. List confirmed releases with completed reporting-week data per cut in the private scorecard. Preserve the accepted-video and billed-cost cohorts. Use reach, the initial viewing decision and the rest of the viewing session as separate observations. Keep one tested change in the next brief, and promote a pattern into the standing selection criteria after it repeats across comparable releases. Store measured figures privately and pass editorial observations to the existing planner as applicable.
 
+## 2026-12-05 — Require Veo to show the question and answer in new production
+
+The owner wants to move to another story when its core action cannot be shown through Veo. New video and hybrid plans require a source-supported opening shot and a later answering shot, both with meaningful motion that reads silently. Save both scene numbers in the model verdict. Use the next eligible RSS candidate after an editorial rejection. Keep diagrams and stills for secondary details and dedicated image comparisons. The later editorial review checks the actual approved Veo footage in the finished cut. Estimate both video shots and their first frames before new hybrid planning within the existing caps. Retain prior cuts, script hashes and review records.
+
 ## 2026-11-27 — Keep a complete local edit inside its episode
 
 When all current scene numbers have connected clips and the selected narration supplies every scene, use a fixed local-only edit through the existing episode launcher. The child requires provider calls disabled, a zero visual cap, and media paths within outputs. It runs the normal editor and technical checks. Keep the schedule, script review, execution marker and typed receipt checks so the edited file can be found again in the same episode. A paid request still needs current ledger checks, and uploading remains a separate action.

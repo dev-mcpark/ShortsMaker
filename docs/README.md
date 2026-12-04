@@ -180,6 +180,8 @@ The planner's OpenAI clients propagate authentication and permission errors alon
 
 Writer and validator prompts distinguish observable relationships from descriptive facts: counts and spatial/causal connections require visual evidence, while a source-stated date or role must not force invented equipment, actions or crew placement. Prompt regressions preserve both sides of that boundary; they do not prove a model's editorial judgment.
 
+`planner/script_planner.py` and `planner/content_analyzer.py` screen leads for a visible Veo opener and answer. `planner/script_validator.py` checks that a new video or hybrid verdict names both real script scenes and that each has a motion brief and resolves to video. A missing pair is an editorial rejection, so the existing bounded RSS loop can try its next candidate. `services/visual_cost.py` and `services/operating_budget.py` share the minimum video count for estimates. See [the editorial review procedure](QUALITY_EVALUATION.md#review-unit) for raw footage and the complete cut.
+
 Static absence briefs must show the entire relevant area and context, rather than merely looking past the missing object, without inventing a prior state or removal. `services/operating_budget.py` retains the $0.30 new-episode default and validates a separately recorded owner extension up to $0.35 without resetting its baseline or spend. `tests/test_operating_handoff.py` covers missing/mismatched approval, the unchanged future default and cumulative room.
 
 ```text

@@ -65,6 +65,9 @@ def render_script_review_panel(state):
                 if verdict:
                     ui.label(f"판정 코드: {verdict['reason'] or '(없음)'}").classes('text-sm text-amber-200 break-all')
                     ui.label(verdict['feedback'] or '저장된 상세 피드백이 없습니다.').classes('text-sm text-slate-200 whitespace-pre-wrap break-words')
+                    if verdict['is_valid'] and (veo_story := verdict.get('veo_story')):
+                        ui.label(f"Veo 대본 검토 · 도입 장면 {veo_story['opening_scene_number']} · 답을 보여주는 장면 "
+                                 f"{veo_story['payoff_scene_number']}").classes('text-sm text-slate-200')
                 if record['state'] != 'completed':
                     ui.label('통과 여부를 판단할 수 없습니다. 원본·요청 결과를 대조하기 전 재요청하지 마세요.').classes('text-sm text-amber-200')
                 with ui.expansion('검토에 제공된 원문 발췌 보기').classes('w-full min-w-0'):

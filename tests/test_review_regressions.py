@@ -1175,6 +1175,7 @@ class ReviewRegressions(unittest.TestCase):
         prompt = create.await_args.kwargs["messages"][0]["content"]
         self.assertIn("future service launch", prompt)
         self.assertIn("what can be seen happening that answers the question", prompt)
+        self.assertIn("a later Veo shot that shows the action, mechanism or result", prompt)
         self.assertIn("isolated improvement number without a concrete consequence", prompt)
         self.assertIn("completed project has only expected benefits", prompt)
         self.assertIn("exact, substantive sentence", prompt)
@@ -2098,6 +2099,49 @@ class ReviewRegressions(unittest.TestCase):
         self.assertIn("Never invent an action to make a source-stated role look observable", prompt)
         self.assertIn("not just a cropped view past the missing object", prompt)
         self.assertIn("Do not require an invented earlier state or removal event", prompt)
+
+    def test_hybrid_validator_requires_two_distinct_story_shots(self):
+        validator = object.__new__(ScriptValidator)
+        validator.logger = Mock()
+        create = AsyncMock()
+        validator.client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+        script = ShortsScript(
+            title="차고지 아래에는?", description="", tags=[], mood="calm", style="news",
+            source_name="source", source_url="https://example.com", generation_mode="hybrid",
+            scenes=[VideoScene(scene_number=number, visual_mode=mode,
+                               visual_description=visual, motion_instruction=motion,
+                               script_text="차고지와 저류조의 위치입니다.")
+                    for number, mode, visual, motion in [
+                        (9, "video", "Bus above parking floor", "Tilt down to show a cutaway."),
+                        (2, "image", "Detail of the bus", "Zoom"),
+                        (4, "video", "Tank beneath the parking floor", "Slide down to reveal the tank."),
+                    ]],
+        )
+        source = "The depot has a water tank beneath the bus parking floor."
+
+        script.scenes[-1].visual_mode = None
+        self.assertEqual(asyncio.run(validator.validate_script(script, source)).reason, "no_veo_story")
+        script.scenes[-1].visual_mode = "video"
+        opening_motion = script.scenes[0].motion_instruction
+        script.scenes[0].motion_instruction = " "
+        self.assertEqual(asyncio.run(validator.validate_script(script, source)).reason, "no_veo_story")
+        create.assert_not_awaited()
+        script.scenes[0].motion_instruction = opening_motion
+
+        for opening, payoff, reason, valid in [
+            (None, None, "", False), (9, 9, "", False), (4, 9, "", False),
+            (9, 2, "", False), (9, 7, "", False), (9, 4, "no_veo_story", False), (9, 4, "", True),
+        ]:
+            with self.subTest(opening=opening, payoff=payoff, reason=reason):
+                reply = dict(is_valid=True, score=95, reason=reason)
+                if opening is not None:
+                    reply["veo_story"] = dict(opening_scene_number=opening, payoff_scene_number=payoff)
+                create.return_value = SimpleNamespace(choices=[SimpleNamespace(
+                    message=SimpleNamespace(content=json.dumps(reply)),
+                )])
+                result = asyncio.run(validator.validate_script(script, source))
+                self.assertEqual(result.is_valid, valid)
+                self.assertEqual(result.reason, "" if valid else "no_veo_story")
 
     def test_planner_requires_source_before_approving_script(self):
         script = ShortsScript(

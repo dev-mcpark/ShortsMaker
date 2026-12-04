@@ -66,7 +66,7 @@ def _review_record(path, request, digest):
     verdict_path = path.with_name(path.name.removesuffix('.request.json') + '.verdict.json')
     try:
         verdict = ValidationResult.model_validate(_read(verdict_path)[0], strict=True)
-        record['verdict'] = verdict.model_dump()
+        record['verdict'] = verdict.model_dump(exclude_none=True)
         record['state'] = 'error' if verdict.reason == 'validation_error' else 'completed'
     except FileNotFoundError:
         pass  # A retained request alone never proves a completed validation.

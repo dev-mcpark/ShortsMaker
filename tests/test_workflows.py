@@ -18,6 +18,7 @@ from shorts_maker.gui.components.planning_tab import estimate_new_visual_cost
 from shorts_maker.gui.state.app_state import AppState
 from shorts_maker.planner.models import ScriptGenerationContext, ShortsScript, TopicCandidate
 from shorts_maker.planner.script_planner import ScriptPlanner
+from shorts_maker.planner.script_validator import ScriptValidator
 from shorts_maker.services.production_service import (
     ProductionPhase, ProductionResult, ProductionService, source_credited_description,
 )
@@ -101,6 +102,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("A niche mechanism alone", prompt)
         self.assertIn("what a viewer unfamiliar with the place would want answered", prompt)
         self.assertIn("a number with no observable consequence, leave it unselected", prompt)
+        self.assertIn("Veo shots that show the question and its answer", prompt)
         self.assertIn("select at most one of those leads", prompt)
         self.assertIn("one concise Korean clause", prompt)
         self.assertIn("차고지 아래 저류조가 폭우 때 물을 모읍니다.", prompt)
@@ -923,6 +925,57 @@ class WorkflowTests(unittest.TestCase):
         planner._save_history.assert_called_once_with("usable", "https://example.com/usable")
         self.assertEqual([call.args[0] for call in planner._remember_rss_urls.call_args_list],
                          [["https://example.com/missing"], ["https://example.com/short"]])
+
+    def test_rss_keeps_veo_rejection_and_moves_to_a_different_story(self):
+        planner = object.__new__(ScriptPlanner)
+        planner.logger = Mock()
+        candidates = [dict(title=title, category="City_Life", url=f"https://example.com/{title}")
+                      for title in ("charts", "cutaway")]
+        planner._fetch_rss_feeds = Mock(return_value=candidates)
+        planner._validate_url = Mock(return_value=True)
+        planner._score_topics = AsyncMock(return_value=[
+            TopicCandidate(item=candidate, score=9 - index, reason="test", selected=True)
+            for index, candidate in enumerate(candidates)
+        ])
+        source = "The depot has a water tank beneath the bus parking floor."
+        article = SimpleNamespace(word_count=120, title="Depot", main_text=source,
+                                  quotes=[], headings=[], captions=[])
+        planner.content_extractor = SimpleNamespace(fetch_enhanced_article=Mock(return_value=article))
+        planner.content_analyzer = SimpleNamespace(analyze_content=AsyncMock(return_value=
+            SimpleNamespace(story_fit=True, story_fit_evidence=source, core_message="Tank", visual_keywords=[])))
+        planner.content_enricher = SimpleNamespace(enrich_content=AsyncMock(return_value=[]))
+        planner._remember_rss_urls, planner._save_history = Mock(), Mock()
+        planner.validator = object.__new__(ScriptValidator)
+        planner.validator.logger = Mock()
+        reply = dict(is_valid=True, score=90,
+                     veo_story=dict(opening_scene_number=1, payoff_scene_number=2))
+        create = AsyncMock(return_value=SimpleNamespace(choices=[SimpleNamespace(
+            message=SimpleNamespace(content=json.dumps(reply)),
+        )]))
+        planner.validator.client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+        good = ShortsScript(
+            title="차고지 아래에는?", description="", tags=[], mood="calm", style="news",
+            source_name="source", source_url=candidates[1]["url"], generation_mode="hybrid",
+            scenes=[dict(scene_number=1, visual_mode="video", visual_description="Bus above parking floor",
+                         motion_instruction="Tilt down from the parked bus.", script_text="차고지 아래에는?"),
+                    dict(scene_number=2, visual_mode="video", visual_description="Tank under the parking floor",
+                         motion_instruction="Slide to expose the tank.", script_text="저류조가 있습니다.")],
+        )
+        bad = good.model_copy(deep=True, update={"source_url": candidates[0]["url"]})
+        bad.scenes[1].visual_mode = "image"
+        planner._write_script = AsyncMock(side_effect=[bad, good])
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(settings, "max_topic_retries", 2):
+            planner.script_output_dir = directory
+            result, context = asyncio.run(planner.plan_content())
+            verdicts = [json.loads(path.read_text()) for path in Path(directory).glob("reviews/*.verdict.json")]
+
+        self.assertIs(result, good)
+        self.assertEqual(context.source_item["url"], good.source_url)
+        self.assertEqual({verdict["reason"] for verdict in verdicts}, {"", "no_veo_story"})
+        create.assert_awaited_once()
+        planner._remember_rss_urls.assert_called_once_with([bad.source_url])
+        planner._save_history.assert_called_once_with("cutaway", good.source_url)
 
     def test_rss_rejects_announcement_or_unmatched_evidence_before_enrichment(self):
         planner = object.__new__(ScriptPlanner)

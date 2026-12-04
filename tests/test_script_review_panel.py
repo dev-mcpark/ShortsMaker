@@ -191,6 +191,20 @@ class ScriptReviewPanelTests(ReviewFixture, unittest.IsolatedAsyncioTestCase):
         await self.refresh(refresh)
         self.assertIn('정확히 일치하는 모델 검토 기록이 없습니다', self.text(root))
 
+    async def test_native_review_shows_veo_story_roles_from_saved_verdict(self):
+        opening = self.script.scenes[0].model_copy(update={'motion_instruction': 'Tilt from the bus.'})
+        payoff = opening.model_copy(update={'scene_number': 4, 'visual_description': 'Tank below bus',
+                                            'motion_instruction': 'Reveal the tank.'})
+        self.script.scenes = [opening, payoff]
+        self.write('pass', verdict=True)
+        path = self.verdict_path('pass')
+        verdict = json.loads(path.read_text())
+        verdict['veo_story'] = {'opening_scene_number': 1, 'payoff_scene_number': 4}
+        path.write_text(json.dumps(verdict))
+        root, refresh = self.render()
+        await self.refresh(refresh)
+        self.assertIn('Veo 대본 검토 · 도입 장면 1 · 답을 보여주는 장면 4', self.text(root))
+
     async def test_concurrent_changed_script_and_deleted_view_do_not_publish_late_result(self):
         root, refresh = self.render()
         entered, release = asyncio.Event(), asyncio.Event()

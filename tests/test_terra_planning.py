@@ -45,7 +45,9 @@ class TerraPlanningTests(unittest.TestCase):
             source_name='Source', source_url='https://example.com/depot', generation_mode='video',
             scenes=[dict(scene_number=n, script_text='차고지 아래에 저류조가 있습니다.',
                          visual_description='Same blue bus above a cutaway water tank.',
-                         motion_instruction='Camera holds both levels in frame.', duration_seconds=6)
+                         motion_instruction={1: 'Tilt from the bus to reveal the floor cutaway.',
+                                             3: 'Slide lower to expose the tank beneath the bus.'}.get(n, ''),
+                         duration_seconds=6)
                     for n in range(1, 6)],
         )
         replies = [
@@ -54,7 +56,8 @@ class TerraPlanningTests(unittest.TestCase):
                  future_impact='No measured benefit claimed', story_fit=True,
                  story_fit_evidence=source),
             script.model_dump(),
-            dict(is_valid=True, score=80, reason='valid', feedback=''),
+            dict(is_valid=True, score=80, reason='valid', feedback='',
+                 veo_story=dict(opening_scene_number=1, payoff_scene_number=3)),
         ]
         requests = []
 
@@ -92,7 +95,9 @@ class TerraPlanningTests(unittest.TestCase):
                 self.assertEqual(result.model_dump(), script.model_dump())
                 validator = object.__new__(ScriptValidator)
                 validator.client, validator.logger = client, Mock()
-                self.assertTrue((await validator.validate_script(result, source_text=source)).is_valid)
+                review = await validator.validate_script(result, source_text=source)
+                self.assertTrue(review.is_valid)
+                self.assertEqual(review.veo_story.payoff_scene_number, 3)
 
         with patch.object(settings, 'paid_production_enabled', True), \
                 patch.object(settings, 'openai_monthly_budget_usd', None):
@@ -103,4 +108,5 @@ class TerraPlanningTests(unittest.TestCase):
         self.assertIn('Continuity anchors', writer_prompt)
         self.assertIn('Do not list cabin, capacity, route and fare', writer_prompt)
         self.assertIn('aim for no more than 5 scenes', writer_prompt)
+        self.assertIn('distinct later Veo shot', writer_prompt)
         self.assertIn('visual_discontinuity', requests[2]['messages'][0]['content'])

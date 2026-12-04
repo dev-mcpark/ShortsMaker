@@ -13,7 +13,9 @@ from pathlib import Path
 
 from shorts_maker.services import google_budget, openai_budget
 from shorts_maker.services.budget_calendar import GOOGLE_BUDGET_TIMEZONE, OPENAI_BUDGET_TIMEZONE
-from shorts_maker.services.visual_cost import estimated_scene_cost, minimum_planning_visuals
+from shorts_maker.services.visual_cost import (
+    estimated_scene_cost, minimum_planning_video_scenes, minimum_planning_visuals,
+)
 from shorts_maker.utils.config import settings
 
 
@@ -52,7 +54,7 @@ def episode_new_visual_plan(mode: str, scene_counts: range, remaining_krw: int, 
             mode, scene_count, image_model=settings.image_model_id,
             video_model=model, video_seconds=seconds, video_attempts=1,
         )
-        frames = scene_count if mode == 'video' else int(mode == 'hybrid')
+        frames = minimum_planning_video_scenes(mode, scene_count)
         total_cost = output_cost
         if frames:
             total_cost += frames * estimated_scene_cost('image', settings.image_model_id)

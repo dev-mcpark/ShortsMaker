@@ -15,7 +15,7 @@ VIDEO_USD_PER_SECOND = {
 
 
 def scene_mode(production_mode: str, scene, index: int) -> str:
-    """Use one moving hook in hybrid mode unless the script overrides it."""
+    """Honor explicit hybrid choices and preserve the fallback for saved scripts."""
     if production_mode == "hybrid":
         return getattr(scene, "visual_mode", None) or ("video" if index == 0 else "image")
     return production_mode
@@ -32,12 +32,20 @@ def estimated_scene_cost(mode: str, model_id: str, duration_seconds: int = 0) ->
 def minimum_planning_visuals(mode: str, scene_count: int, *, image_model: str,
                             video_model: str, video_seconds: int, video_attempts: int) -> tuple[float, int]:
     """Estimate the minimum new visual batch before the planner knows the script."""
-    if mode == "hybrid":
-        images = scene_count - 1
-        image_usd = estimated_scene_cost("image", image_model)
-        video_usd = estimated_scene_cost("video", video_model, video_seconds)
-        return video_attempts * video_usd + images * image_usd, video_attempts + images
+    videos = minimum_planning_video_scenes(mode, scene_count)
+    images = scene_count - videos
+    requests = videos * video_attempts
+    image_cost = images * estimated_scene_cost("image", image_model) if images else 0.0
+    video_cost = requests * estimated_scene_cost("video", video_model, video_seconds) if requests else 0.0
+    return image_cost + video_cost, images + requests
+
+
+def minimum_planning_video_scenes(mode: str, scene_count: int) -> int:
+    """Reserve an opening and a payoff for a new hybrid story."""
     if mode == "video":
-        requests = scene_count * video_attempts
-        return requests * estimated_scene_cost(mode, video_model, video_seconds), requests
-    return scene_count * estimated_scene_cost(mode, image_model), scene_count
+        return scene_count
+    if mode == "hybrid":
+        return min(2, scene_count)
+    if mode == "image":
+        return 0
+    raise ValueError(f"비용을 알 수 없는 제작 모드입니다: {mode}")

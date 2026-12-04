@@ -325,7 +325,7 @@ class ScriptPlanner:
         return posts
 
     async def _score_topics(self, candidates: List[Dict]) -> List[TopicCandidate]:
-        """RSS 단서로 후보를 평가하고, 본문 검증 전에는 하나만 선택한다."""
+        """Rank and shortlist RSS leads before checking the primary articles."""
         candidate_briefs = []
         for i, item in enumerate(candidates):
             summary = BeautifulSoup(item.get('content') or '', 'html.parser').get_text(' ', strip=True)
@@ -363,6 +363,7 @@ class ScriptPlanner:
         6. **Announcement vs. story:** Event guides, discounts, openings, and promotional visits are not strong explanatory stories by themselves. Score them 5 or below unless the supplied lead shows a specific problem or decision and an observed consequence beyond the organizer's plans or a visitor's enjoyment. Do not turn an intended economic benefit into a measured outcome.
         7. **Duplicate coverage:** If multiple publishers cover the same underlying event or decision, select at most one of those leads. Prefer the one with clearer details to verify in its original article; still score every supplied lead.
         8. **Editorial angle:** Ask what a viewer unfamiliar with the place would want answered. Prefer a recognizable person or object doing something unexpected, a familiar problem with a surprising explanation, or a specific experience the viewer can see. Name the scene that could answer the question. A new facility or an isolated improvement number does not establish an angle by itself. If the only answer is a restatement of what opened or a number with no observable consequence, leave it unselected.
+        9. **Veo story:** Look for two narratively necessary, source-compatible short shots: a visible action or revealing camera move that establishes the opening question, and a later moving shot that shows how it is answered. A topic whose answer must be delivered by static images, charts, lettering, or narration over decorative motion is not eligible. Never infer or invent a real action from a teaser.
 
         {recent_context}
 
@@ -370,7 +371,7 @@ class ScriptPlanner:
         {json.dumps(candidate_briefs, ensure_ascii=False)}
 
         Score EACH candidate from 1-10 and give one concise Korean clause explaining its specific strength or missing evidence.
-        Mark selected=true for at most {settings.max_topic_retries} candidates only when each supplied lead supports a meaningful viewer question, a source-checkable turn, and a visible explanatory relationship. The highest-scored selected lead is tried first. If none meets all three, mark all selected=false; do not force a topic. Write reasons specific to each lead, not generic claims about being visual or interesting.
+        Mark selected=true for at most {settings.max_topic_retries} candidates only when each supplied lead supports a meaningful viewer question, a source-checkable turn, and short Veo shots that show the question and its answer. The highest-scored selected lead is tried first. If none fits, mark all selected=false; do not force a topic. Write reasons specific to each lead, not generic claims about being visual or interesting.
 
         Output one JSON object with a "candidates" array containing every index exactly once. Each item has integer "index", integer "score" (1-10), Korean string "reason", and boolean "selected".
         """
@@ -606,7 +607,7 @@ class ScriptPlanner:
                 mode="w", encoding="utf-8", dir=review_dir, suffix=".tmp", delete=False,
             ) as file:
                 temporary = Path(file.name)
-                json.dump(validation.model_dump(), file, ensure_ascii=False, indent=2)
+                json.dump(validation.model_dump(exclude_none=True), file, ensure_ascii=False, indent=2)
                 file.flush()
                 os.fsync(file.fileno())
             os.replace(temporary, verdict_path)
@@ -728,11 +729,11 @@ class ScriptPlanner:
         """
         if self.generation_mode == "video":
             visual_instruction = """
-            **VIDEO:** Each visual_description is one coherent 9:16 shot: camera framing, subject, one action, real or clearly conceptual context, and restrained lighting. Use motion_instruction for one simple camera or subject movement. When a claim describes a change, make the before, change, and resulting state visible in that shot; keep the important parts in frame. Describe only what will fit in a short silent clip; narration is added later.
+            **VIDEO:** Each visual_description is one coherent 9:16 shot: camera framing, subject, one action, real or clearly conceptual context, and restrained lighting. Use motion_instruction for one simple camera or subject movement. The first Veo shot must make the opening question visible. A distinct later Veo shot must show the action, mechanism or result that answers it. Both need motion that reveals something meaningful, and must read without audio, added charts or captions. When a claim describes a change, make the before, change, and resulting state visible in that shot; keep the important parts in frame. Describe only what will fit in a short silent clip; narration is added later.
             """
         elif self.generation_mode == "hybrid":
             visual_instruction = """
-            **HYBRID:** Use a video hook only when one clear motion helps explain the opening. Set scene 1 visual_mode to "video" in that case, with one coherent shot and one simple motion_instruction; if the hook describes a change, keep its before and resulting state visible. If motion would imply undocumented real footage, choose visual_mode "image" and describe an illustrative still instead. Use visual_mode "image" for later scenes; describe a static subject, context, and composition without motion language.
+            **HYBRID:** Use visual_mode "video" for the opening and one distinct later shot showing the answer. Each must be one coherent shot with one simple, meaningful motion_instruction. If a shot depicts a change, keep its before and resulting state visible. Both shots must read without audio, added charts or captions, without inventing an event. Use visual_mode "image" for supporting scenes only; a still can reinforce a detail while the Veo shots establish the story.
             """
         else:
             visual_instruction = """

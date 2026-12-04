@@ -470,8 +470,8 @@ class OperatingHandoffTests(unittest.TestCase):
         with patch.object(settings, 'paid_production_enabled', True):
             room = scheduled_planning.planning_preflight(self.manager, expected)
             self.assertEqual(room, {'google_remaining_krw': 3000, 'openai_remaining_usd': .30,
-                                    'minimum_visual_scenes': 5, 'minimum_visual_reservation_krw': 636,
-                                    'new_visual_reservation_krw': 705, 'max_fully_new_scenes': 7})
+                                    'minimum_visual_scenes': 5, 'minimum_visual_reservation_krw': 928,
+                                    'new_visual_reservation_krw': 1066, 'max_fully_new_scenes': 7})
             self.assertNotIn('last_episode_id', self.manager.get_schedule(expected['id']))
             self.manager.update_schedule(expected['id'], {'name': 'changed since preview'})
             with self.assertRaises(ValueError):
