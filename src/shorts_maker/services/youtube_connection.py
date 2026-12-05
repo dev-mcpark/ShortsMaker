@@ -6,7 +6,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from shorts_maker.uploader.youtube_uploader import AUTH_TIMEOUT_SECONDS, YOUTUBE_UPLOAD_SCOPE, validate_authorization_url
+from shorts_maker.uploader.youtube_uploader import AUTH_TIMEOUT_SECONDS, has_youtube_upload_scope, validate_authorization_url
 from shorts_maker.utils.config import PROJECT_ROOT
 
 
@@ -26,8 +26,7 @@ def local_upload_token_status(path: Path, *, now: datetime | None = None) -> str
         record = json.loads(data)
         if not isinstance(record, dict):
             return 'unknown'
-        scopes = record.get('scopes')
-        if not isinstance(scopes, list) or YOUTUBE_UPLOAD_SCOPE not in scopes:
+        if not has_youtube_upload_scope(record.get('scopes')):
             return 'scope_unconfirmed'
         expiry = datetime.fromisoformat(record['expiry'])
         if expiry.utcoffset() is None:

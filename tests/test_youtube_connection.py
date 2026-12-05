@@ -6,6 +6,7 @@ import io
 import json
 import stat
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -25,7 +26,7 @@ class TokenSafetyTests(TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         self.token = self.root / 'token.json'
-        self.token.write_text('{"kept":"fixture"}')
+        self.token.write_text(json.dumps({'scopes': [youtube.YOUTUBE_UPLOAD_SCOPE], 'kept': 'fixture'}))
         self.uploader = youtube.YouTubeUploader()
         self.uploader.token_file = str(self.token)
         self.uploader.client_secrets_file = str(self.root / 'client.json')
@@ -33,9 +34,63 @@ class TokenSafetyTests(TestCase):
 
     def refreshing_credentials(self):
         creds = SimpleNamespace(valid=False, expired=True, refresh_token='fixture',
+                                scopes=[youtube.YOUTUBE_UPLOAD_SCOPE], granted_scopes=None,
                                 to_json=lambda: '{"new":"fixture"}')
         creds.refresh = Mock(side_effect=lambda _: setattr(creds, 'valid', True))
         return creds
+
+    def test_cached_token_without_confirmed_upload_scope_cannot_pass_auth_check(self):
+        fixture = {'token': 'fixture-token', 'refresh_token': 'fixture-refresh',
+                   'client_id': 'fixture-client', 'client_secret': 'fixture-secret',
+                   'expiry': (datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=1)).isoformat() + 'Z'}
+        for scope in (None, [], ['https://www.googleapis.com/auth/youtube.readonly']):
+            with self.subTest(scope=scope), patch.object(youtube, 'build') as build, \
+                    patch.object(youtube.InstalledAppFlow, 'from_client_secrets_file') as login:
+                self.token.write_text(json.dumps({**fixture, 'scopes': scope}))
+                before = self.token.read_bytes()
+                with self.assertRaisesRegex(youtube.YouTubeAuthRequired, 'YOUTUBE_AUTH_REQUIRED'):
+                    self.uploader.get_authenticated_service(interactive=False)
+                build.assert_not_called()
+                login.assert_not_called()
+                self.assertEqual(self.token.read_bytes(), before)
+
+        self.token.write_text(json.dumps({**fixture, 'scopes': [youtube.YOUTUBE_UPLOAD_SCOPE]}))
+        with patch.object(youtube, 'build') as build:
+            self.assertIs(self.uploader.get_authenticated_service(interactive=False), build.return_value)
+
+    def test_provider_scope_mismatch_after_refresh_or_reconnect_preserves_saved_token(self):
+        self.token.write_text(json.dumps({'scopes': [youtube.YOUTUBE_UPLOAD_SCOPE]}))
+        before = self.token.read_bytes()
+        wrong_scope = 'https://www.googleapis.com/auth/youtube.readonly'
+        creds = self.refreshing_credentials()
+        creds.scopes = [youtube.YOUTUBE_UPLOAD_SCOPE]
+        creds.granted_scopes = [wrong_scope]
+        with patch.object(youtube.Credentials, 'from_authorized_user_info', return_value=creds), \
+                patch.object(youtube, 'build') as build:
+            with self.assertRaisesRegex(youtube.YouTubeAuthRequired, 'YOUTUBE_AUTH_REQUIRED'):
+                self.uploader.get_authenticated_service(interactive=False)
+            creds.refresh.assert_called_once()
+            build.assert_not_called()
+        self.assertEqual(self.token.read_bytes(), before)
+
+        # The browser exchange can report the granted scopes as a space-delimited string.
+        creds.granted_scopes = wrong_scope
+        with patch.object(youtube.Credentials, 'from_authorized_user_info', return_value=None), \
+                patch.object(youtube.InstalledAppFlow, 'from_client_secrets_file') as factory, \
+                patch.object(youtube, 'build') as build:
+            factory.return_value.run_local_server.return_value = creds
+            with self.assertRaisesRegex(youtube.YouTubeAuthRequired, 'YOUTUBE_AUTH_REQUIRED'):
+                self.uploader.get_authenticated_service(interactive=True)
+            build.assert_not_called()
+        self.assertEqual(self.token.read_bytes(), before)
+
+        creds.granted_scopes = f'{wrong_scope} {youtube.YOUTUBE_UPLOAD_SCOPE}'
+        with patch.object(youtube.Credentials, 'from_authorized_user_info', return_value=None), \
+                patch.object(youtube.InstalledAppFlow, 'from_client_secrets_file') as factory, \
+                patch.object(youtube, 'build') as build:
+            factory.return_value.run_local_server.return_value = creds
+            self.assertIs(self.uploader.get_authenticated_service(interactive=True), build.return_value)
+        self.assertEqual(self.token.read_text(), creds.to_json())
 
     def test_atomic_token_save_is_private_and_failure_keeps_previous_bytes(self):
         creds = self.refreshing_credentials()
@@ -80,7 +135,8 @@ class TokenSafetyTests(TestCase):
         self.token.unlink()
         flow = Mock()
         flow.authorization_url.return_value = (URL, 'original-state')
-        creds = SimpleNamespace(valid=True, to_json=lambda: '{"saved":"fixture"}')
+        creds = SimpleNamespace(valid=True, scopes=[youtube.YOUTUBE_UPLOAD_SCOPE], granted_scopes=None,
+                                to_json=lambda: '{"saved":"fixture"}')
         def local_server(**options):
             self.assertEqual(options, {
                 'port': 0, 'timeout_seconds': 300, 'authorization_prompt_message': None, 'open_browser': False,

@@ -259,6 +259,8 @@ def render_operator_panel(state, manager, schedule, on_attached, *, open_budget=
                 note = ui.textarea('원문을 대조한 뒤 이 수정 대본을 채택하는 이유').props('maxlength=500').classes('w-full')
             else:
                 ui.label(f'모델 검증 예상 예약액 ${preview["reservation_estimate_usd"]} · 이 화면에서는 요청만 저장합니다.')
+                if preview.get('replaces_request_sha256'):
+                    ui.label('기존 미실행 요청은 보관하고 현재 견적을 사용합니다.')
                 if preview.get('previous_review'):
                     ui.label('이 회차의 마지막 수정 검증입니다. 이전 미통과 판정은 보존합니다.')
 
@@ -301,46 +303,67 @@ def render_operator_panel(state, manager, schedule, on_attached, *, open_budget=
     async def revision_validation_preview():
         import subprocess
         import sys
-        from shorts_maker.services.revision_validation import prepared_revision
+        from shorts_maker.services.revision_validation import StaleRevisionQuote, prepared_revision
         from shorts_maker.utils.config import PROJECT_ROOT, settings
 
-        def current():
-            if (panel.is_deleted or state.is_busy or not settings.paid_production_enabled
+        def current(*, executes=False):
+            if (panel.is_deleted or state.is_busy or (executes and not settings.paid_production_enabled)
                     or manager.get_schedule(schedule['id']) != schedule):
                 raise ValueError('현재 회차와 직접 제작 설정을 확인하세요.')
+        replacement = None
         try:
             current()
-            digest, script, amount = await run.io_bound(prepared_revision, manager, schedule)
-            current()
+            try:
+                digest, script, amount = await run.io_bound(prepared_revision, manager, schedule)
+            except StaleRevisionQuote as stale:
+                script = stale.script
+                replacement = await run.io_bound(preview_recovery, manager, schedule, script)
+                if replacement.get('replaces_request_sha256') != stale.digest:
+                    raise ValueError('저장한 검증 요청이 변경되었습니다. 다시 확인하세요.')
+                amount = replacement['reservation_estimate_usd']
+            current(executes=replacement is None)
         except (ValueError, OSError, RuntimeError, KeyError, TypeError, ArithmeticError) as error:
             safe_notify(str(error), type='warning')
             return
         with ui.dialog() as dialog, ui.card().classes('w-full max-w-xl'):
             ui.label(script.title).classes('text-lg font-bold')
-            ui.label(f'수정 대본 모델 검증 1회 · 예약액 ${amount}')
-            ui.label('준비된 원문으로 검증합니다. 통과하면 같은 회차의 장면 검토로 이어집니다.')
+            if replacement:
+                ui.label(f'현재 견적 · 수정 대본 모델 검증 1회 ${amount}')
+                ui.label('검증 기준이나 예약액이 바뀌었습니다. 기존 미실행 요청을 보관하고 현재 견적으로 다시 준비합니다.')
+                ui.label('요청을 저장한 뒤 비용을 확인하고 검증을 실행할 수 있습니다.')
+            else:
+                ui.label(f'수정 대본 모델 검증 1회 · 예약액 ${amount}')
+                ui.label('준비된 원문으로 검증합니다. 통과하면 같은 회차의 장면 검토로 이어집니다.')
             async def confirm():
                 if dialog.is_deleted or not dialog.value:
                     return
                 try:
-                    current()
+                    current(executes=replacement is None)
                 except ValueError as error:
                     safe_notify(str(error), type='warning')
                     return
                 state.scheduled_planning_in_progress = True
                 dialog.close()
                 try:
-                    command = [sys.executable, str(PROJECT_ROOT / 'scripts/operate_schedule.py'), '--schedules',
-                               str(manager.filename.resolve()), 'run', '--validate-revision', digest, schedule['id']]
-                    result = await run.io_bound(subprocess.run, command, cwd=PROJECT_ROOT, capture_output=True)
-                    ok = not result.returncode and (manager.get_schedule(schedule['id']) or {}).get('last_result') == 'script_review_pending'
-                    safe_notify('수정 대본 검증 통과 · 회차에서 대본을 불러오세요.' if ok else
-                                '검증 중단 · 회차 상태와 저장된 검토 기록을 확인하세요.', type='positive' if ok else 'warning')
+                    if replacement:
+                        await run.io_bound(prepare_recovery, manager, schedule, script, replacement)
+                        safe_notify('미실행 요청을 보관하고 현재 견적을 저장했습니다. 준비된 수정 대본 검증에서 확인하세요.',
+                                    type='positive')
+                    else:
+                        command = [sys.executable, str(PROJECT_ROOT / 'scripts/operate_schedule.py'), '--schedules',
+                                   str(manager.filename.resolve()), 'run', '--validate-revision', digest, schedule['id']]
+                        result = await run.io_bound(subprocess.run, command, cwd=PROJECT_ROOT, capture_output=True)
+                        ok = not result.returncode and (manager.get_schedule(schedule['id']) or {}).get('last_result') == 'script_review_pending'
+                        safe_notify('수정 대본 검증 통과 · 회차에서 대본을 불러오세요.' if ok else
+                                    '검증 중단 · 회차 상태와 저장된 검토 기록을 확인하세요.', type='positive' if ok else 'warning')
+                except (ValueError, OSError, RuntimeError, KeyError, TypeError, ArithmeticError) as error:
+                    safe_notify(str(error), type='warning')
                 finally:
                     state.scheduled_planning_in_progress = False
-                    on_attached()
+                    if not replacement:
+                        on_attached()
             ui.button('취소', on_click=dialog.close).props('flat')
-            ui.button('수정 대본 1회 검증', on_click=confirm).props('color=teal')
+            ui.button('현재 견적으로 다시 준비' if replacement else '수정 대본 1회 검증', on_click=confirm).props('color=teal')
         dialog.open()
 
     async def restore_revision():

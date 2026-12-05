@@ -274,7 +274,12 @@ class CompletedOutputTests(TestCase):
                               generation_mode='video', source_name='테스트', source_url='https://example.com/story', scenes=[
             VideoScene(scene_number=1, script_text='회차 원문입니다.', visual_description='Market')
         ])
-        state = AppState(script=script, operating_scope={'episode_id': 'test'})
+        from shorts_maker.utils.scheduler import ScheduleManager
+        manager = ScheduleManager(str(self.root / 'episode-schedules.json'), queue_only=True)
+        record = manager.create_schedule('회차', '09:00')
+        manager.update_schedule(record['id'], {'last_episode_id': 'test'})
+        state = AppState(script=script, operating_scope={'episode_id': 'test',
+            'schedule_id': record['id'], 'schedules_file': str(manager.filename)})
         digest = script_sha256(script.model_dump(mode='json'))
         for recorded_hash, reviewed, expected in (
             (digest, False, '각본 확인 완료'),

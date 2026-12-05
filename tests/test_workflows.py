@@ -1042,6 +1042,56 @@ class WorkflowTests(unittest.TestCase):
                       planner._write_script.await_args.args[0])
         planner._remember_rss_urls.assert_not_called()
 
+    def test_direct_video_and_hybrid_require_source_grounded_story_fit(self):
+        planner = object.__new__(ScriptPlanner)
+        planner.logger = Mock()
+        planner._validate_url = Mock(return_value=True)
+        url = 'https://example.com/direct-story'
+        evidence = 'The station added a visible ramp that connects the entrance to the square.'
+        article = SimpleNamespace(url=url, word_count=120, title='Direct article',
+                                  main_text='A' * 5000 + ' ' + evidence,
+                                  quotes=[], headings=[], captions=[])
+        planner.content_extractor = SimpleNamespace(fetch_enhanced_article=Mock(return_value=article))
+        planner.content_analyzer = SimpleNamespace(analyze_content=AsyncMock())
+        planner.content_enricher = SimpleNamespace(enrich_content=AsyncMock(return_value=[]))
+        script = object()
+        planner._write_script = AsyncMock(return_value=script)
+        planner._validate_and_save = AsyncMock(return_value=script)
+        planner._save_history = Mock()
+
+        for mode in ('video', 'hybrid'):
+            planner.generation_mode = mode
+            for analysis, error in (
+                (None, 'ARTICLE_ANALYSIS_UNVERIFIED'),
+                (SimpleNamespace(story_fit=False, story_fit_evidence=evidence,
+                                 core_message='Ramp', visual_keywords=[]), 'VEO_STORY_UNSUITABLE'),
+                (SimpleNamespace(story_fit=True, story_fit_evidence='Only a different article says this.',
+                                 core_message='Ramp', visual_keywords=[]),
+                 'VEO_STORY_UNSUITABLE'),
+            ):
+                with self.subTest(mode=mode, analysis=analysis):
+                    planner.content_analyzer.analyze_content.return_value = analysis
+                    with self.assertRaisesRegex((ValueError, RuntimeError), error):
+                        asyncio.run(planner.plan_content(direct_url=url))
+        planner.content_enricher.enrich_content.assert_not_awaited()
+        planner._write_script.assert_not_awaited()
+        planner._validate_and_save.assert_not_awaited()
+        planner._save_history.assert_not_called()
+
+        planner.content_analyzer.analyze_content.return_value = SimpleNamespace(
+            story_fit=True, story_fit_evidence=evidence, core_message='Ramp', visual_keywords=[])
+        result, context = asyncio.run(planner.plan_content(direct_url=url))
+        self.assertIs(result, script)
+        self.assertIn(evidence, context.source_item['content'])
+        self.assertLessEqual(len(context.source_item['content']), 5000)
+        self.assertIs(planner._validate_and_save.await_args.args[1], planner._write_script.await_args.args[0])
+        planner._save_history.assert_called_once_with(article.title, url)
+
+        planner.generation_mode = 'image'
+        planner.content_analyzer.analyze_content.return_value = None
+        result, _ = asyncio.run(planner.plan_content(direct_url=url))
+        self.assertIs(result, script)
+
     def test_rss_analysis_failure_stops_before_another_paid_selection(self):
         planner = object.__new__(ScriptPlanner)
         planner.logger = Mock()

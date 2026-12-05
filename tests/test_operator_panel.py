@@ -476,6 +476,52 @@ class OperatorPanelTests(IsolatedAsyncioTestCase):
         self.assertEqual(request.read_bytes(), saved)
         self.assertFalse(request.with_suffix('.started').exists())
 
+    async def test_studio_requotes_a_saved_unstarted_revision_without_running_it(self):
+        from shorts_maker.services import revision_validation as recovery
+        from shorts_maker.services.audio_choices import save_audio_choices
+        from shorts_maker.services.work_drafts import WriterSource, save_work_draft
+
+        self.enterContext(patch.object(settings, 'scripts_dir', self.root / 'scripts'))
+        self.schedule = self.manager.update_schedule(self.schedule['id'], {
+            'last_result': 'music_selection_required', 'last_script': None})
+        candidate = script('준비된 수정 대본')
+        candidate.scenes = [candidate.scenes[0].model_copy(update={'scene_number': n}) for n in range(1, 6)]
+        original = candidate.model_copy(update={'title': '작성 당시 대본', 'mood': None})
+        source = WriterSource(source_url=candidate.source_url, excerpt='확인한 원문입니다.', episode_id=self.episode['id'])
+        save_work_draft(None, original.model_dump_json(), {}, writer_source=source)
+        save_audio_choices(candidate, {'tts_voice': 'nova', 'bgm_mood': 'auto', 'bgm_track': '', 'bgm_volume': 0})
+        earlier_messages = [{'role': 'system', 'content': 'Earlier validator rules.'}]
+        with patch.object(recovery.ScriptValidator, 'review_messages', return_value=earlier_messages):
+            recovery.prepare_recovery(self.manager, self.schedule, candidate,
+                                      recovery.preview_recovery(self.manager, self.schedule, candidate))
+        path = episode_path(self.episode['id']).with_suffix('.revision-request.json')
+        original_bytes = path.read_bytes()
+        filename = self.manager.filename
+        schedule_bytes = filename.read_bytes()
+        root, _ = self.render()
+        with self.client, patch.object(settings, 'paid_production_enabled', True), patch('subprocess.run') as child:
+            await self.click_and_wait('준비된 수정 대본 검증', 'revision_validation_preview')
+            self.assertIn('현재 견적', self.text(root))
+            self.assertIn('현재 견적으로 다시 준비', self.text(root))
+            self.assertEqual(path.read_bytes(), original_bytes)
+            self.click('취소')
+            await self.click_and_wait('현재 견적으로 다시 준비', 'confirm')
+            self.assertEqual(path.read_bytes(), original_bytes)
+            await self.click_and_wait('준비된 수정 대본 검증', 'revision_validation_preview')
+            latest = [e for e in self.client.elements.values() if getattr(e, 'text', '') == '현재 견적으로 다시 준비'][-1]
+            on_confirm = next(e.handler for e in latest._event_listeners.values() if e.type == 'click')
+            before_confirm = asyncio.all_tasks()
+            on_confirm(None)
+            pending = [task for task in asyncio.all_tasks() - before_confirm if 'confirm' in task.get_name()]
+            self.assertTrue(pending)
+            await asyncio.wait_for(asyncio.gather(*pending), timeout=3)
+            digest, resumed, _ = recovery.prepared_revision(self.manager, self.schedule)
+            self.assertEqual(resumed, candidate)
+            self.assertNotEqual(digest, hashlib.sha256(original_bytes).hexdigest())
+            child.assert_not_called()
+        self.assertEqual(filename.read_bytes(), schedule_bytes)
+        self.assertFalse(path.with_suffix('.started').exists())
+
     async def test_studio_reassessment_blocks_unknown_results_and_requires_explicit_confirmation(self):
         from shorts_maker.services.audio_choices import save_audio_choices
         from shorts_maker.services import revision_validation as recovery

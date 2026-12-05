@@ -22,6 +22,19 @@ class YouTubeAuthRequired(RuntimeError):
     """Upload never started because its account could not be authenticated."""
 
 
+def has_youtube_upload_scope(scopes: object) -> bool:
+    if isinstance(scopes, str):
+        scopes = scopes.split()
+    return isinstance(scopes, (list, tuple)) and YOUTUBE_UPLOAD_SCOPE in scopes
+
+
+def _credentials_allow_upload(credentials: Credentials) -> bool:
+    granted = credentials.granted_scopes
+    return credentials.valid and has_youtube_upload_scope(
+        granted if granted is not None else credentials.scopes,
+    )
+
+
 def validate_authorization_url(url: str) -> str:
     parsed = urlsplit(url)
     if (parsed.scheme != 'https' or parsed.hostname != 'accounts.google.com'
@@ -89,13 +102,16 @@ class YouTubeUploader:
                     token_data = json.load(token)
                     if not isinstance(token_data, dict):
                         raise ValueError('invalid token structure')
-                    creds = Credentials.from_authorized_user_info(token_data, self.scopes)
+                    if has_youtube_upload_scope(token_data.get('scopes')):
+                        creds = Credentials.from_authorized_user_info(token_data, self.scopes)
+                    else:
+                        self.logger.warning('저장된 인증에서 YouTube 업로드 권한을 확인할 수 없습니다.')
             except (json.JSONDecodeError, ValueError):
                 self.logger.warning('저장된 토큰 형식을 확인할 수 없어 재인증이 필요합니다.')
                 creds = None
 
         # 인증 정보가 없거나 유효하지 않으면 로그인 시도
-        if not creds or not creds.valid:
+        if not creds or not _credentials_allow_upload(creds):
             if creds and creds.expired and creds.refresh_token:
                 try:
                     creds.refresh(Request())
@@ -103,9 +119,9 @@ class YouTubeUploader:
                     self.logger.warning('저장된 토큰 갱신에 실패했습니다. 인증 정보를 확인하세요.')
                     creds = None
 
-            if not creds or not creds.valid:
+            if not creds or not _credentials_allow_upload(creds):
                 if not interactive:
-                    raise RuntimeError("YOUTUBE_AUTH_REQUIRED: YouTube 업로드 계정을 다시 연결하세요.")
+                    raise YouTubeAuthRequired('YOUTUBE_AUTH_REQUIRED: YouTube 업로드 계정을 다시 연결하세요.')
                 if not os.path.exists(self.client_secrets_file):
                     raise FileNotFoundError(f"{self.client_secrets_file} 파일이 없습니다. Google Console에서 다운로드해주세요.")
 
@@ -125,8 +141,8 @@ class YouTubeUploader:
                     options.update(open_browser=False, authorization_prompt_message=None)
                 creds = flow.run_local_server(**options)
 
-            if not creds or not creds.valid:
-                raise YouTubeAuthRequired('YOUTUBE_AUTH_REQUIRED: 유효한 인증을 받지 못했습니다.')
+            if not creds or not _credentials_allow_upload(creds):
+                raise YouTubeAuthRequired('YOUTUBE_AUTH_REQUIRED: 유효한 YouTube 업로드 권한을 받지 못했습니다.')
             _save_token(Path(self.token_file), creds.to_json())
 
         return build(self.api_service_name, self.api_version, credentials=creds)

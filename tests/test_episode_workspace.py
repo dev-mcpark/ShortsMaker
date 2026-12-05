@@ -552,6 +552,106 @@ httpx.HTTPTransport.handle_request = httpx.AsyncHTTPTransport.handle_async_reque
         from shorts_maker.services.episode_review_recovery import recovered_episode_edits
         self.assertIn(result.video_path, recovered_episode_edits(self.manager, self.schedule))
 
+    async def test_new_veo_episode_blocks_upload_without_verified_core_shots(self):
+        self.schedule = self.manager.update_schedule(self.schedule['id'], {
+            'veo_story_episode_id': self.record['id'],
+        })
+        video = settings.output_dir / 'still-cut.mp4'
+        video.write_bytes(b'a local fixture; no Veo evidence')
+        digest = hashlib.sha256(video.read_bytes()).hexdigest()
+        video.with_suffix('.production.json').write_text(json.dumps({
+            'schema_version': 1, 'video_path': str(video), 'video_sha256': digest,
+            'script_sha256': script_sha256(self.script.model_dump(mode='json')),
+            'source_url': self.script.source_url, 'quality_passed': True,
+        }))
+        self.scoped_env()
+        request, path, request_digest = self.request('upload', video_path=str(video), video_sha256=digest,
+                                                     metadata={'title': '비공개 검토본'})
+        with patch.object(settings, 'paid_production_enabled', False), patch.object(
+                settings, 'max_visual_cost_usd', 0), patch.object(
+                ProductionService, 'upload_to_youtube', new_callable=AsyncMock) as upload:
+            upload.return_value = ProductionResult(success=True)
+            with self.assertRaisesRegex(ValueError, 'Veo'):
+                await action.execute_action(request, path, request_digest)
+            upload.assert_not_awaited()
+
+    async def test_veo_upload_binds_review_and_both_approved_originals_to_the_cut(self):
+        from PIL import Image
+        from shorts_maker.gui.components.publishing_tab import render_publishing_tab
+        from shorts_maker.services.raw_review import begin_raw_request, complete_raw_request, save_raw_verdict
+        from shorts_maker.services.visual_review import approve_first_frame, inspect_frame
+
+        opening = self.script.scenes[0].model_copy(update={'motion_instruction': 'Tilt down to show the opening.'})
+        answer = opening.model_copy(update={'scene_number': 4, 'motion_instruction': 'Reveal the answer.'})
+        self.script = self.script.model_copy(update={'scenes': [opening, answer]})
+        self.schedule = self.manager.update_schedule(self.schedule['id'], {
+            'mode': 'video', 'last_script': self.script.model_dump(mode='json'),
+            'veo_story_episode_id': self.record['id'],
+        })
+        self.enterContext(patch.object(settings, 'clips_dir', settings.output_dir / 'clips'))
+        self.enterContext(patch.object(settings, 'scripts_dir', self.root / 'scripts'))
+        rows, raw_paths = [], []
+        for scene, color in zip(self.script.scenes, ('blue', 'green')):
+            frame, raw = settings.output_dir / f'{color}.png', settings.clips_dir / color / 'clip.mp4'
+            raw.parent.mkdir(parents=True)
+            Image.new('RGB', (360, 640), color).save(frame)
+            frame_digest = inspect_frame(str(frame))
+            approve_first_frame(self.script, scene, str(frame), ['대상'], ['문구'], '승인', frame_digest)
+            begin_raw_request(self.script, scene, str(raw), frame_digest, 'veo-3.1-lite-generate-001', 4)
+            subprocess.run([FFMPEG_BINARY, '-hide_banner', '-loglevel', 'error', '-f', 'lavfi',
+                '-i', f'color={color}:s=360x640:r=12:d=1', '-c:v', 'libx264', str(raw)], check=True)
+            complete_raw_request(self.script, scene, frame_digest)
+            save_raw_verdict(self.script, scene, str(raw), frame_digest, 'approved', '승인')
+            raw_paths.append(raw)
+            row = {'number': scene.scene_number, 'source': 'cache' if not rows else 'manual'}
+            row['raw_clip_sha256' if not rows else 'manual_clip_sha256'] = hashlib.sha256(raw.read_bytes()).hexdigest()
+            rows.append(row)
+        video = settings.output_dir / 'cut.mp4'
+        video.write_bytes(b'exact completed cut fixture')
+        digest = hashlib.sha256(video.read_bytes()).hexdigest()
+        report = {'schema_version': 1, 'video_path': str(video), 'video_sha256': digest,
+            'quality_passed': True, 'source_url': self.script.source_url, 'scenes': rows,
+            'veo_story_episode_id': self.record['id'], 'script_sha256': script_sha256(self.script.model_dump(mode='json'))}
+        video.with_suffix('.production.json').write_text(json.dumps(report))
+        self.state.load_scheduled_script(self.manager, self.schedule['id'])
+        self.state.confirm_script_review()
+        self.state.final_video_path = str(video)
+        with patch.object(core, 'loop', asyncio.get_running_loop()):
+            client = Client(page('/episode-cut-review'))
+            try:
+                with client:
+                    render_publishing_tab(self.state)
+                    entries = {widget._props.get('label'): widget for widget in client.elements.values()
+                               if 'label' in widget._props}
+                    entries['답을 보여주는 Veo 장면'].value = 4
+                    entries['첫 장면에서 보이는 질문'].value = '첫 화면에서 질문이 보입니다.'
+                    entries['답이 보이는 시각과 내용'].value = '0:04에 답이 보입니다.'
+                    record_button = next(widget for widget in client.elements.values()
+                                         if getattr(widget, 'text', '') == '이 완성본의 Veo 검토 저장')
+                    callback = next(event.handler for event in record_button._event_listeners.values()
+                                    if event.type == 'click')
+                    before = asyncio.all_tasks()
+                    callback(None)
+                    tasks = [task for task in asyncio.all_tasks() - before if 'record_cut_review' in task.get_name()]
+                    self.assertEqual(len(tasks), 1)
+                    await asyncio.wait_for(tasks[0], 3)
+                self.assertTrue(episode_path(self.record['id']).with_suffix(f'.cut-{digest}.json').is_file())
+            finally:
+                client.delete()
+        self.scoped_env()
+        request, path, request_digest = self.request('upload', video_path=str(video), video_sha256=digest,
+                                                     metadata={'title': '검토본'})
+        with patch.object(settings, 'paid_production_enabled', False), patch.object(
+                settings, 'max_visual_cost_usd', 0), patch.object(
+                ProductionService, 'upload_to_youtube', new_callable=AsyncMock) as upload:
+            upload.return_value = ProductionResult(success=True)
+            await action.execute_action(request, path, request_digest)
+            self.assertEqual(upload.await_args.kwargs['reviewed_veo_episode_id'], self.record['id'])
+            raw_paths[1].write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError, '원본'):
+                await action.execute_action(request, path, request_digest)
+            upload.assert_awaited_once()
+
     async def test_private_upload_of_finished_cut_uses_same_episode_with_stale_ledgers(self):
         video = settings.output_dir / 'finished.mp4'
         await asyncio.to_thread(subprocess.run, [

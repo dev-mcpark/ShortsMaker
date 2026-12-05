@@ -204,6 +204,58 @@ class OperatingHandoffTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '완료된 모델 미통과'):
             rv.prepared_revision(self.manager, current)
 
+    def test_outdated_unstarted_revision_can_be_requoted_without_using_an_attempt(self):
+        from shorts_maker.services import revision_validation as rv
+
+        current, base, _, corrected, _, evidence = self.stopped_revision_fixture()
+        messages = rv.ScriptValidator.review_messages
+
+        def earlier_messages(script, excerpt):
+            original, *rest = messages(script, excerpt)
+            return [{**original, 'content': original['content'] + '\nEarlier revision rules.'}, *rest]
+
+        with patch.object(rv.ScriptValidator, 'review_messages', side_effect=earlier_messages):
+            rv.prepare_recovery(self.manager, current, corrected, rv.preview_recovery(self.manager, current, corrected))
+            old_digest = rv.prepared_revision(self.manager, current)[0]
+        request = base.with_suffix('.revision-request-02.json')
+        old_bytes = request.read_bytes()
+        protected = [self.manager.filename, google_budget._database_path(), openai_budget._database_path(), *evidence]
+        before = [path.read_bytes() for path in protected]
+        with self.assertRaises(ValueError):
+            rv.prepared_revision(self.manager, current)
+        preview = rv.preview_recovery(self.manager, current, corrected)
+        self.assertEqual(preview['replaces_request_sha256'], old_digest)
+
+        for marker in (base.with_suffix('.operation.pending.json'), request.with_suffix('.started')):
+            target = marker.with_name('missing-marker-file')
+            marker.symlink_to(target)
+            try:
+                with self.assertRaises(ValueError):
+                    rv.prepare_recovery(self.manager, current, corrected, preview)
+            finally:
+                marker.unlink()
+        self.assertEqual(request.read_bytes(), old_bytes)
+        archive = request.with_name(f'{request.stem}.unstarted.{old_digest}.json')
+        self.assertFalse(archive.exists())
+        archive.write_bytes(b'An unrelated file at the archive path.')
+        with self.assertRaises(ValueError):
+            rv.prepare_recovery(self.manager, current, corrected, preview)
+        self.assertEqual(request.read_bytes(), old_bytes)
+        archive.unlink()
+        os.link(request, archive)  # An interruption left the archived bytes with the still-active request.
+
+        with patch('subprocess.run') as child:
+            rv.prepare_recovery(self.manager, current, corrected, preview)
+            child.assert_not_called()
+        self.assertEqual(archive.read_bytes(), old_bytes)
+        self.assertNotEqual(rv.prepared_revision(self.manager, current)[0], old_digest)
+        self.assertEqual(rv.started_revision_count(current['last_episode_id']), 1)
+        with self.assertRaisesRegex(ValueError, '요청이 변경되었습니다'):
+            rv.preflight(self.manager, current['id'], old_digest)
+        with self.assertRaises(ValueError):
+            rv.prepare_recovery(self.manager, current, corrected, preview)
+        self.assertEqual(before, [path.read_bytes() for path in protected])
+
     def test_rejected_second_revision_exhausts_limit_and_preserves_owner_reassessment(self):
         from shorts_maker.services import revision_validation as rv
         from shorts_maker.services.audio_choices import load_audio_choices, save_audio_choices

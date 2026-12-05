@@ -40,6 +40,7 @@ _RUN_FIELDS = (
     'queued_at', 'last_episode_id',
     'scheduled_for', 'late_by_seconds', 'skipped_slots', 'script_revisions', 'last_script_path', 'review_continuation',
     'planning_auth_required', 'planning_source_unavailable', 'episode_source_url', 'episode_source_run_count',
+    'veo_story_episode_id',
 )
 
 
@@ -773,6 +774,16 @@ class ScheduleManager:
                 or schedule.get('last_video_sha256') != video_sha256
                 or schedule['last_youtube_id'] != video_id):
             raise ValueError("이미 연결된 비공개 검토본의 경로·영상 해시·YouTube ID와 일치해야 합니다.")
+        if (not schedule.get('last_youtube_id') and schedule.get('review_operator') == 'agent'
+                and schedule.get('last_episode_id') and (report.get('veo_story_episode_id')
+                    or schedule.get('veo_story_episode_id') == schedule['last_episode_id']
+                    or schedule['last_script'].get('generation_mode') in {'hybrid', 'video'})):
+            from shorts_maker.planner.models import ShortsScript
+            from shorts_maker.services.episode_cut_review import requires_cut_review, verify_cut_review
+
+            script = ShortsScript.model_validate(schedule['last_script'])
+            if report.get('veo_story_episode_id') or requires_cut_review(schedule, script):
+                verify_cut_review(schedule, script, report)
         return video, video_sha256, video_id
 
     def get_execution_history(self) -> List[Dict[str, Any]]:
@@ -1036,6 +1047,8 @@ class ScheduleManager:
                     'last_planned_url': article_url or result.script.source_url,
                     'last_script': result.script.model_dump(),
                     'enabled': False,
+                    **({'veo_story_episode_id': schedule['last_episode_id']}
+                       if operator and mode in {'video', 'hybrid'} else {}),
                 })
                 self.logger.info("Scheduled script awaits visual review: %s", result.script.title)
                 return

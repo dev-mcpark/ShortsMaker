@@ -12,6 +12,8 @@
 
 `scheduling_tab.py` displays private delivery, owner review and the cadence pause separately for an attached review copy. `scheduled_run_view.pending_review_label` keeps the episode panel and execution history consistent for the saved `script_review_pending` state.
 
+`episode_cut_review.py` verifies the two core Veo inputs for a new agent video or hybrid episode. It binds the approved originals and review notes to the episode, exact script and completed MP4. Publishing records the review. The scoped upload worker and first schedule attachment recheck the evidence. The finished report retains the episode identity to keep its upload in the same scoped workflow.
+
 `scheduled_script_history.py` checks the current revision file at workspace entry and scoped execution. Its explicit recovery operation recreates a missing Studio-managed copy from the current run's verified history at the same path. The operator panel exposes the action after a missing-file status read.
 
 `publishing_tab.py` uses the production report to prefill primary and supporting source links. The explicit missing-credit action and pre-dispatch check share `source_credited_description` with existing link handling. `ProductionService` retains the final source check before any upload claim.

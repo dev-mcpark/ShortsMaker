@@ -353,7 +353,8 @@ class ProductionGateTests(unittest.TestCase):
     def test_youtube_refresh_failure_preserves_saved_token(self):
         with tempfile.TemporaryDirectory() as directory:
             token = Path(directory) / "token.json"
-            token.write_text("{}", encoding="utf-8")
+            saved_token = json.dumps({"scopes": ["https://www.googleapis.com/auth/youtube.upload"]})
+            token.write_text(saved_token, encoding="utf-8")
             secrets = Path(directory) / "client_secrets.json"
             secrets.write_text("{}", encoding="utf-8")
             uploader = object.__new__(YouTubeUploader)
@@ -363,6 +364,7 @@ class ProductionGateTests(unittest.TestCase):
             uploader.logger = Mock()
             credentials = SimpleNamespace(
                 valid=False, expired=True, refresh_token="saved",
+                scopes=uploader.scopes, granted_scopes=None,
                 refresh=Mock(side_effect=OSError("offline")),
             )
             with patch("shorts_maker.uploader.youtube_uploader.Credentials.from_authorized_user_info", return_value=credentials):
@@ -370,13 +372,15 @@ class ProductionGateTests(unittest.TestCase):
                     login.return_value.run_local_server.side_effect = OSError("offline")
                     with self.assertRaisesRegex(OSError, "offline"):
                         uploader.get_authenticated_service()
-            self.assertEqual(token.read_text(encoding="utf-8"), "{}")
+            credentials.refresh.assert_called_once()
+            self.assertEqual(token.read_text(encoding="utf-8"), saved_token)
             login.assert_called_once()
 
     def test_noninteractive_upload_auth_does_not_launch_login(self):
         with tempfile.TemporaryDirectory() as directory:
             token = Path(directory) / "token.json"
-            token.write_text("{}", encoding="utf-8")
+            saved_token = json.dumps({"scopes": ["https://www.googleapis.com/auth/youtube.upload"]})
+            token.write_text(saved_token, encoding="utf-8")
             uploader = object.__new__(YouTubeUploader)
             uploader.token_file = str(token)
             uploader.client_secrets_file = str(Path(directory) / "client_secrets.json")
@@ -384,6 +388,7 @@ class ProductionGateTests(unittest.TestCase):
             uploader.logger = Mock()
             credentials = SimpleNamespace(
                 valid=False, expired=True, refresh_token="saved",
+                scopes=uploader.scopes, granted_scopes=None,
                 refresh=Mock(side_effect=OSError("invalid_grant")),
             )
             with patch("shorts_maker.uploader.youtube_uploader.Credentials.from_authorized_user_info",
@@ -393,7 +398,8 @@ class ProductionGateTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "YOUTUBE_AUTH_REQUIRED"):
                     uploader.get_authenticated_service(interactive=False)
             login.assert_not_called()
-            self.assertEqual(token.read_text(encoding="utf-8"), "{}")
+            credentials.refresh.assert_called_once()
+            self.assertEqual(token.read_text(encoding="utf-8"), saved_token)
 
     def test_upload_auth_failure_occurs_before_media_request(self):
         uploader = object.__new__(YouTubeUploader)

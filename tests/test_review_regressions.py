@@ -1243,7 +1243,7 @@ class ReviewRegressions(unittest.TestCase):
 
     def test_direct_url_access_failure_does_not_buy_a_fallback_script(self):
         article = SimpleNamespace(url="https://example.com/article", title="Topic",
-                                  main_text="Source", word_count=120,
+                                  main_text="The installed ramp connects the entrance to the square.", word_count=120,
                                   quotes=[], headings=[], captions=[])
         for status, error_type in ((401, AuthenticationError), (403, PermissionDeniedError)):
             for stage in ("analysis", "enrichment"):
@@ -1266,11 +1266,13 @@ class ReviewRegressions(unittest.TestCase):
                         {"title": "Result", "description": "Excerpt"},
                     ])
                     planner = object.__new__(ScriptPlanner)
+                    planner.generation_mode = "video"
                     planner.logger = Mock()
                     planner._validate_url = Mock(return_value=True)
                     planner.content_extractor = SimpleNamespace(fetch_enhanced_article=Mock(return_value=article))
                     planner.content_analyzer = analyzer if stage == "analysis" else SimpleNamespace(
-                        analyze_content=AsyncMock(return_value=SimpleNamespace(core_message="Topic", visual_keywords=[])),
+                        analyze_content=AsyncMock(return_value=SimpleNamespace(
+                            core_message="Topic", visual_keywords=[], story_fit=True, story_fit_evidence=article.main_text)),
                     )
                     planner.content_enricher = enricher
                     planner._write_script = AsyncMock(side_effect=AssertionError("Unexpected paid fallback"))

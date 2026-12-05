@@ -64,6 +64,8 @@ Run `python -m shorts_maker.services.scorecard init` after each new render to ad
 
 `scorecard init` adds the `public_release_confirmed` column to an older private CSV while preserving its existing review entries. Leave it blank for private or pending videos. After the owner separately approves publication and YouTube shows the video as public, enter `yes` in that video's row; use `no` for a video that will remain private. Paired and editorial seven-day summaries require `yes` as well as an upload ID and the three observed retention fields (views, engaged views and average duration). This is an operator attestation, not an API visibility check. Record the first complete seven-day window only after it has elapsed.
 
+Before the seven-day results enter summaries, enter the exact `outcome_youtube_id`, `public_release_date_pt`, `outcome_start_date_pt`, `outcome_end_date_pt` and `outcome_observed_date_pt`. Use `YYYY-MM-DD` in the Pacific reporting timezone. The range starts on the first public reporting date and ends six days later. Record the observation date after that range has ended. Conflicting observations for the same upload are excluded until reconciled. Add metadata for older entries only when retained evidence confirms the same upload, dates and metrics.
+
 
 ## Carry audience findings into the next brief
 

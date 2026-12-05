@@ -39,6 +39,19 @@ class _FeedEntryProxy:
 
 # RSSCache → shorts_maker/utils/rss_cache.py로 이동
 
+
+def _story_fit_excerpt(analysis: ContentAnalysis, main_text: str) -> str | None:
+    """Carry the exact source evidence in the excerpt used for writing and review."""
+    evidence = ' '.join(analysis.story_fit_evidence.split())
+    source = ' '.join(main_text.split())
+    if analysis.story_fit is not True or not 20 <= len(evidence) <= 5000 or evidence not in source:
+        return None
+    position = source.index(evidence)
+    # shortcut: a single excerpt can omit distant context; use multiple spans if a vetted story needs both.
+    start = 0 if position + len(evidence) <= 5000 else max(position - 1500, position + len(evidence) - 5000)
+    return source[start:start + 5000]
+
+
 class ScriptPlanner:
     MIN_SCENES = 5
     MAX_SCENES = 7
@@ -445,7 +458,14 @@ class ScriptPlanner:
             self.logger.info("🔍 Analyzing content depth...")
             analysis = await self.content_analyzer.analyze_content(article_content)
 
-            if not analysis:
+            source_excerpt = article_content.main_text[:8000]
+            if self.generation_mode in ('video', 'hybrid'):
+                if analysis is None:
+                    raise RuntimeError('ARTICLE_ANALYSIS_UNVERIFIED: 기사 분석 결과를 확인할 수 없습니다.')
+                source_excerpt = _story_fit_excerpt(analysis, article_content.main_text)
+                if source_excerpt is None:
+                    raise ValueError('VEO_STORY_UNSUITABLE: 도입과 답을 보여주는 Veo 장면의 원문 근거가 부족합니다. 다른 기사를 선택하세요.')
+            elif not analysis:
                 self.logger.warning("⚠️ Deep analysis failed. Falling back to basic content.")
 
             # 3. Enrich Content [PHASE 3]
@@ -464,7 +484,7 @@ class ScriptPlanner:
                 'category': 'Custom',
                 'source': 'Direct URL',
                 'title': topic if topic else article_content.title,
-                'content': article_content.main_text[:8000],
+                'content': source_excerpt,
                 'url': direct_url,
                 'quotes': article_content.quotes,
                 'headings': article_content.headings,
@@ -526,18 +546,11 @@ class ScriptPlanner:
             if not analysis:
                 raise RuntimeError("ARTICLE_ANALYSIS_UNVERIFIED: 기사 분석 결과를 확인할 수 없습니다.")
 
-            evidence = ' '.join(analysis.story_fit_evidence.split())
-            source_text = ' '.join(article_content.main_text.split())
-            if (analysis.story_fit is not True or len(evidence) < 20
-                    or len(evidence) > 5000 or evidence not in source_text):
+            source_excerpt = _story_fit_excerpt(analysis, article_content.main_text)
+            if source_excerpt is None:
                 self.logger.info("RSS article lacks a source-backed explanatory turn; skipping before enrichment and writing")
                 self._remember_rss_urls([selection['url']])
                 continue
-
-            evidence_at = source_text.index(evidence)
-            # shortcut: one 5,000-character window can omit distant context; use multiple spans if a vetted story needs both.
-            excerpt_start = (0 if evidence_at + len(evidence) <= 5000 else
-                             max(evidence_at - 1500, evidence_at + len(evidence) - 5000))
 
             enriched_info = []
             self.logger.info("🌐 Searching for supplementary info...")
@@ -548,7 +561,7 @@ class ScriptPlanner:
                 source_url=selection['url'],
             )
 
-            selection['content'] = source_text[excerpt_start:excerpt_start + 5000]
+            selection['content'] = source_excerpt
             selection['quotes'] = article_content.quotes
             selection['headings'] = article_content.headings
             selection['captions'] = article_content.captions

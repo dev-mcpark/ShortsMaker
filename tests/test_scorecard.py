@@ -6,10 +6,84 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from shorts_maker.services.scorecard import FIELDS, init_reviews, summarize
+from shorts_maker.services.scorecard import FIELDS, OUTCOME_FIELDS, init_reviews, summarize
+
+
+def verified_week(youtube_id):
+    return {
+        'outcome_youtube_id': youtube_id, 'public_release_date_pt': '2025-10-30',
+        'outcome_start_date_pt': '2025-10-30', 'outcome_end_date_pt': '2025-11-05',
+        'outcome_observed_date_pt': '2025-11-06',
+    }
 
 
 class ScorecardTests(unittest.TestCase):
+    def test_published_outcomes_require_the_observed_first_seven_reporting_dates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            reviews = root / 'reviews.csv'
+            invalid = {
+                'partial': {'outcome_end_date_pt': '2025-10-30'},
+                'moving': {'outcome_start_date_pt': '2025-10-31', 'outcome_end_date_pt': '2025-11-06',
+                           'outcome_observed_date_pt': '2025-11-07'},
+                'early': {'outcome_observed_date_pt': '2025-11-05'},
+                'future': {'outcome_observed_date_pt': '2099-01-01'},
+                'wrong_id': {'outcome_youtube_id': 'another_upload'},
+                'bad_date': {'outcome_end_date_pt': '2025-11-31'},
+                'before_upload': {},
+                'legacy': {key: '' for key in verified_week('')},
+            }
+            with reviews.open('w', newline='') as file:
+                writer = csv.DictWriter(file, fieldnames=FIELDS)
+                writer.writeheader()
+                for name in ['complete', *invalid]:
+                    path = root / f'{name}.production.json'
+                    report = {'schema_version': 1, 'script_key': name, 'youtube_id': name,
+                              'quality_passed': True, 'production_mode': 'video'}
+                    if name == 'before_upload':
+                        report['uploaded_at_utc'] = '2025-10-31T08:00:00+00:00'
+                    if name == 'complete':
+                        report['uploaded_at_utc'] = '2025-10-31T01:00:00+00:00'
+                    path.write_text(json.dumps(report))
+                    writer.writerow({'report_path': str(path), 'accepted': 'yes', 'public_release_confirmed': 'yes',
+                                     'views_7d': '120', 'engaged_views_7d': '90',
+                                     'average_view_duration_seconds_7d': '25',
+                                     **(verified_week(name) | invalid.get(name, {}))})
+
+            result = summarize(root, reviews)
+            self.assertEqual([cut['youtube_id'] for cut in result['published_cuts_7d']], ['complete'])
+            self.assertEqual(result['editorial_outcomes_7d']['complete_videos'], 1)
+            self.assertEqual(result['editorial_reviews']['accepted'], 1 + len(invalid))
+
+    def test_duplicate_outcomes_count_once_and_conflicting_duplicates_are_excluded(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            reviews = root / 'reviews.csv'
+            report = {'schema_version': 1, 'script_key': 'duplicate', 'youtube_id': 'same_video',
+                      'quality_passed': True, 'production_mode': 'video'}
+            original = root / 'original.mp4'
+            report['video_path'] = str(original)
+            paths = [original.with_suffix('.production.json'), root / 'backup.production.json']
+            for path in paths:
+                path.write_text(json.dumps(report))
+
+            def results(second_views):
+                with reviews.open('w', newline='') as file:
+                    writer = csv.DictWriter(file, fieldnames=FIELDS)
+                    writer.writeheader()
+                    for path, views in zip(paths, ('120', second_views)):
+                        writer.writerow({'report_path': str(path), 'accepted': 'yes', 'public_release_confirmed': 'yes',
+                                         'views_7d': views, 'engaged_views_7d': '90',
+                                         'average_view_duration_seconds_7d': '25', **verified_week('same_video')})
+                return summarize(root, reviews)
+
+            same = results('120')
+            self.assertEqual(len(same['published_cuts_7d']), 1)
+            self.assertEqual(same['editorial_outcomes_7d']['views'], 120)
+            conflicting = results('150')
+            self.assertEqual(conflicting['published_cuts_7d'], [])
+            self.assertIsNone(conflicting['editorial_outcomes_7d'])
+
     def test_paired_cost_and_seven_day_outcomes(self):
         with tempfile.TemporaryDirectory() as directory:
             outputs = Path(directory) / "outputs"
@@ -38,6 +112,7 @@ class ScorecardTests(unittest.TestCase):
                 }[(key, mode)])
                 if key == "robot":
                     row["public_release_confirmed"] = "yes"
+                    row.update(verified_week(f'{key}-{mode}'))
                     row["views_7d"] = "100" if mode == "image" else "120"
                     row["average_view_duration_seconds_7d"] = "20" if mode == "image" else "22"
                     row["engaged_views_7d"] = "80" if mode == "image" else "90"
@@ -83,9 +158,10 @@ class ScorecardTests(unittest.TestCase):
             with reviews.open(encoding="utf-8", newline="") as file:
                 rows = list(csv.DictReader(file))
             for row in rows:
+                mode = Path(row['report_path']).name.split('.')[0]
                 row.update(accepted="yes", billed_cost_usd="0.1", views_7d="100", engaged_views_7d="100",
                            average_view_duration_seconds_7d="20",
-                           public_release_confirmed="yes")
+                           public_release_confirmed="yes", **verified_week(mode))
             with reviews.open("w", encoding="utf-8", newline="") as file:
                 writer = csv.DictWriter(file, fieldnames=FIELDS)
                 writer.writeheader()
@@ -152,6 +228,7 @@ class ScorecardTests(unittest.TestCase):
                            views_7d="100", engaged_views_7d="100", average_view_duration_seconds_7d="20")
                 if name not in {"private_review", "uploaded_private"}:
                     row["public_release_confirmed"] = "yes"
+                    row.update(verified_week(name))
                 if name == "incomplete":
                     row["engaged_views_7d"] = ""
                 if name == "billed":
@@ -199,7 +276,7 @@ class ScorecardTests(unittest.TestCase):
                 if name == "solo_hybrid":
                     row.update(accepted="yes", billed_cost_usd="0.5",
                                public_release_confirmed="yes", views_7d="100", engaged_views_7d="100",
-                               average_view_duration_seconds_7d="20")
+                               average_view_duration_seconds_7d="20", **verified_week(name))
                 elif name == "solo_video":
                     row.update(accepted="no", billed_cost_usd="0.3")
             with reviews.open("w", encoding="utf-8", newline="") as file:
@@ -273,10 +350,12 @@ class ScorecardTests(unittest.TestCase):
                 rows = list(csv.DictReader(file))
             for row in rows:
                 many_starts = "many_starts" in row["report_path"]
+                name = Path(row['report_path']).name.split('.')[0]
                 row.update(accepted="yes", billed_cost_usd=".1", public_release_confirmed="yes",
                            views_7d="1000" if many_starts else "100",
                            engaged_views_7d="10" if many_starts else "100",
-                           average_view_duration_seconds_7d="10" if many_starts else "30")
+                           average_view_duration_seconds_7d="10" if many_starts else "30",
+                           **verified_week(name))
 
             def result():
                 with reviews.open("w", newline="") as file:
@@ -302,6 +381,9 @@ class ScorecardTests(unittest.TestCase):
                 rows[0]["engaged_views_7d"] = invalid
                 with self.subTest(engaged=invalid), self.assertRaises(ValueError):
                     result()
+            rows[0].update(engaged_views_7d="10", views_7d="10.9")
+            with self.assertRaisesRegex(ValueError, "전체 조회수는 정수"):
+                result()
 
     def test_legacy_csv_migrates_engaged_views_without_inventing_retention(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -312,7 +394,7 @@ class ScorecardTests(unittest.TestCase):
                 "schema_version": 1, "script_key": "story", "production_mode": "video",
                 "quality_passed": True, "youtube_id": "published",
             }))
-            old_fields = [field for field in FIELDS if field != "engaged_views_7d"]
+            old_fields = [field for field in FIELDS if field not in {"engaged_views_7d", *OUTCOME_FIELDS}]
             old_fields.append("custom_note")
             with reviews.open("w", newline="") as file:
                 writer = csv.DictWriter(file, fieldnames=old_fields)
@@ -328,6 +410,7 @@ class ScorecardTests(unittest.TestCase):
             self.assertEqual(row["views_7d"], "1286")
             self.assertEqual(row["accepted"], "yes")
             self.assertEqual(row["custom_note"], "keep")
+            self.assertTrue(all(row[field] == '' for field in OUTCOME_FIELDS))
             self.assertIsNone(summarize(outputs, reviews)["editorial_outcomes_7d"])
 
     def test_owner_acceptance_survives_missing_bill_without_changing_cost_denominator(self):
@@ -378,8 +461,9 @@ class ScorecardTests(unittest.TestCase):
                     "quality_passed": True,
                 }), encoding="utf-8")
             reviews = outputs / "reviews.csv"
+            old_fields = [field for field in FIELDS if field not in {"public_release_confirmed", *OUTCOME_FIELDS}]
             with reviews.open("w", encoding="utf-8", newline="") as file:
-                writer = csv.DictWriter(file, fieldnames=[*FIELDS[:-1], "custom_note"])
+                writer = csv.DictWriter(file, fieldnames=[*old_fields, "custom_note"])
                 writer.writeheader()
                 writer.writerow({"report_path": str((outputs / "existing.production.json").resolve()),
                                  "accepted": "no", "billed_cost_usd": "0.12",
@@ -398,8 +482,7 @@ class ScorecardTests(unittest.TestCase):
 
             rows[0]["public_release_confirmed"] = "maybe"
             with reviews.open("w", encoding="utf-8", newline="") as file:
-                writer = csv.DictWriter(file, fieldnames=[*FIELDS[:-1], "custom_note",
-                                                           "public_release_confirmed"])
+                writer = csv.DictWriter(file, fieldnames=[*FIELDS, "custom_note"])
                 writer.writeheader()
                 writer.writerows(rows)
             with self.assertRaisesRegex(ValueError, "public_release_confirmed"):

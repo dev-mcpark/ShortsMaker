@@ -1,5 +1,6 @@
 """YouTube Publishing 탭 컴포넌트"""
 
+import asyncio
 import json
 import re
 from pathlib import Path
@@ -12,6 +13,7 @@ from shorts_maker.gui.components.common.card_header import card_with_header
 from shorts_maker.gui.components.common.media_preview import media_sources
 from shorts_maker.gui.components.youtube_connection_panel import render_youtube_connection_panel
 from shorts_maker.services.completed_video import completed_video as _completed_video
+from shorts_maker.services.episode_cut_review import requires_cut_review, save_cut_review, verify_cut_review
 from shorts_maker.services.upload_evidence import has_unresolved_upload_claim
 from shorts_maker.services.production_service import source_credited_description, script_sha256
 from shorts_maker.services.publishing_drafts import (
@@ -20,6 +22,7 @@ from shorts_maker.services.publishing_drafts import (
 )
 from shorts_maker.utils.config import settings
 from shorts_maker.utils.logger import get_logger
+from shorts_maker.utils.scheduler import ScheduleManager
 
 if TYPE_CHECKING:
     from shorts_maker.gui.state.app_state import AppState
@@ -93,6 +96,9 @@ def _upload_readiness(state: 'AppState', report: dict | None) -> tuple[str, str 
         return '업로드 결과 대조 필요 · 저장된 YouTube ID를 확인하세요.', None
     if report.get('youtube_upload_request') or report.get('uploaded_at_utc'):
         return '업로드 결과 대조 필요 · 제작 기록의 YouTube ID가 비어 있습니다.', None
+    if report.get('veo_story_episode_id') and (not state.operating_scope
+            or state.operating_scope.get('episode_id') != report['veo_story_episode_id']):
+        return '이 영상의 예약 회차를 작업실에 연결한 뒤 Veo 완성본 검토를 진행하세요.', None
     if state.operating_scope:
         if not state.script or report.get('script_sha256') != script_sha256(state.script.model_dump(mode='json')):
             return '완성본이 현재 회차 대본과 다릅니다. 해당 회차의 완성본을 불러오세요.', None
@@ -100,6 +106,16 @@ def _upload_readiness(state: 'AppState', report: dict | None) -> tuple[str, str 
             return '제작 작업실에서 미적용 대본 수정을 적용하거나 되돌린 뒤 완성본과 대본을 다시 확인하세요.', None
         if not state.is_script_reviewed():
             return '제작 작업실에서 현재 대본을 확인하고 각본 확인 완료를 누르세요.', None
+        scope = state.operating_scope
+        try:
+            manager = ScheduleManager(scope['schedules_file'], queue_only=True)
+            schedule = manager.get_schedule(scope['schedule_id'])
+            if not schedule or schedule.get('last_episode_id') != scope['episode_id']:
+                return '현재 회차의 완성본을 다시 불러오세요.', None
+            if report.get('veo_story_episode_id') or requires_cut_review(schedule, state.script):
+                verify_cut_review(schedule, state.script, report)
+        except (OSError, ValueError, RuntimeError, TypeError, KeyError) as error:
+            return f'회차 검토 확인 필요 · {error}', None
     return '', None
 
 
@@ -414,6 +430,45 @@ def render_publishing_tab(state: 'AppState') -> None:
                 if state.operating_scope:
                     ui.label('저장한 완성본은 생성비 장부의 월 기준을 갱신하는 동안에도 업로드할 수 있습니다.').classes(
                         'text-xs text-slate-400 mb-3')
+                if state.operating_scope and state.script and len(state.script.scenes) > 1:
+                    scope = dict(state.operating_scope)
+                    script = state.script
+                    expected_execution = state.execution_key()
+                    saving_cut = {'value': False}
+                    with ui.expansion('Veo 완성본 검토').classes('w-full'):
+                        ui.label('완성본을 무음으로 보고 첫 장면의 질문과 이후 장면에서 보이는 답을 확인하세요.').classes('text-sm')
+                        payoff_scene = ui.select(
+                            {scene.scene_number: f'장면 {scene.scene_number}' for scene in script.scenes[1:]},
+                            label='답을 보여주는 Veo 장면',
+                        ).classes('w-full')
+                        opening_note = ui.textarea('첫 장면에서 보이는 질문').props('maxlength=500').classes('w-full')
+                        payoff_note = ui.textarea('답이 보이는 시각과 내용').props('maxlength=500').classes('w-full')
+
+                        async def record_cut_review():
+                            if state.is_busy or saving_cut['value'] or record_button.is_deleted:
+                                return
+                            saving_cut['value'] = True
+                            try:
+                                state.require_execution_context(expected_execution, local_edit=True)
+                                if not state.is_script_reviewed() or state.has_unapplied_script_draft() or scope != state.operating_scope:
+                                    raise ValueError('현재 회차의 대본과 완성본을 다시 확인하세요.')
+                                report = selected_report()
+                                manager = ScheduleManager(scope['schedules_file'], queue_only=True)
+                                await asyncio.to_thread(save_cut_review, manager, scope, script, report['video_path'],
+                                                        report['video_sha256'], payoff_scene.value,
+                                                        opening_note.value, payoff_note.value)
+                            except (OSError, ValueError, RuntimeError, TypeError, KeyError) as error:
+                                safe_notify(f'완성본 검토를 저장하지 못했습니다. {error}', type='warning')
+                            else:
+                                safe_notify('이 영상의 Veo 완성본 검토를 저장했습니다.', type='positive')
+                            finally:
+                                saving_cut['value'] = False
+                                if not record_button.is_deleted:
+                                    refresh_upload_status()
+
+                        record_button = ui.button('이 완성본의 Veo 검토 저장', on_click=record_cut_review).classes(
+                            'min-h-[44px]').bind_enabled_from(state, 'is_busy', backward=lambda busy: not busy
+                                and not saving_cut['value'] and bool(state.final_video_path))
 
                 upload_btn = ui.button(
                     'YouTube에 비공개 업로드',

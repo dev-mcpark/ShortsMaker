@@ -7,16 +7,24 @@ import math
 import os
 import tempfile
 from collections import defaultdict
+from datetime import date, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 
 PUBLIC_FIELD = "public_release_confirmed"
 ENGAGED_FIELD = "engaged_views_7d"
+OUTCOME_FIELDS = (
+    "outcome_youtube_id", "public_release_date_pt", "outcome_start_date_pt",
+    "outcome_end_date_pt", "outcome_observed_date_pt",
+)
+OPTIONAL_REVIEW_FIELDS = (ENGAGED_FIELD, PUBLIC_FIELD, *OUTCOME_FIELDS)
+YOUTUBE_REPORT_ZONE = ZoneInfo("America/Los_Angeles")
 FIELDS = (
     "report_path", "video_path", "script_key", "production_mode", "quality_passed",
     "estimated_visual_output_cost_usd", "accepted", "billed_cost_usd", "views_7d",
     "average_view_duration_seconds_7d", "revenue_usd_7d", "review_note",
-    ENGAGED_FIELD, PUBLIC_FIELD,
+    *OPTIONAL_REVIEW_FIELDS,
 )
 
 
@@ -41,11 +49,11 @@ def init_reviews(outputs_dir: Path, review_file: Path) -> int:
         with review_file.open(encoding="utf-8", newline="") as file:
             reader = csv.DictReader(file)
             columns = reader.fieldnames or []
-            if not (set(FIELDS) - {PUBLIC_FIELD, ENGAGED_FIELD}).issubset(columns):
+            if not (set(FIELDS) - set(OPTIONAL_REVIEW_FIELDS)).issubset(columns):
                 raise ValueError("검토 CSV의 열이 누락되었습니다.")
             rows = list(reader)
             known = {str(Path(row["report_path"]).resolve()) for row in rows}
-        missing = [field for field in (PUBLIC_FIELD, ENGAGED_FIELD) if field not in columns]
+        missing = [field for field in OPTIONAL_REVIEW_FIELDS if field not in columns]
         if missing:
             columns.extend(missing)
             temporary = None
@@ -90,9 +98,80 @@ def _retention(row: dict) -> tuple:
     views = _number(row, "views_7d")
     engaged = _number(row, ENGAGED_FIELD)
     duration = _number(row, "average_view_duration_seconds_7d")
+    if views is not None and not views.is_integer():
+        raise ValueError("전체 조회수는 정수여야 합니다.")
     if engaged is not None and (not engaged.is_integer() or (views is not None and engaged > views)):
         raise ValueError("유효 조회수는 전체 조회수 이하의 정수여야 합니다.")
     return views, engaged, duration
+
+
+def _outcome_window(row: dict, report: dict, today: date) -> dict | None:
+    """Verify the export's stated first reporting week against the exact upload."""
+    youtube_id = report.get("youtube_id")
+    if (row[PUBLIC_FIELD] != "yes" or report.get("quality_passed") is not True
+            or not isinstance(youtube_id, str) or not youtube_id.strip()
+            or (row.get("outcome_youtube_id") or "").strip() != youtube_id):
+        return None
+    days = {field: (row.get(field) or "").strip() for field in OUTCOME_FIELDS[1:]}
+    try:
+        parsed = [date.fromisoformat(value) for value in days.values()]
+        released, start, end, observed = parsed
+        if [day.isoformat() for day in parsed] != list(days.values()):
+            return None
+        if report.get("uploaded_at_utc") is not None:
+            uploaded = datetime.fromisoformat(report["uploaded_at_utc"])
+            if uploaded.utcoffset() is None or uploaded.astimezone(YOUTUBE_REPORT_ZONE).date() > released:
+                return None
+    except (OverflowError, TypeError, ValueError):
+        return None
+    if released != start or (end - start).days != 6 or not end < observed <= today:
+        return None
+    return days
+
+
+def _verified_outcomes(reports: dict, reviews: dict) -> dict:
+    """Select one corroborating record per video and omit contradictory observations."""
+    today = datetime.now(YOUTUBE_REPORT_ZONE).date()
+    by_video = defaultdict(dict)
+    for path, row in sorted(reviews.items()):
+        report = reports[path]
+        window = _outcome_window(row, report, today)
+        if window is None:
+            continue
+        views, engaged, duration = _retention(row)
+        if views is None or engaged is None or duration is None:
+            continue
+        youtube_id = report["youtube_id"]
+        observation = {
+            "youtube_id": youtube_id,
+            "title": report.get("title"),
+            "source_url": report.get("source_url"),
+            "editorial_verdict": row["accepted"].strip().lower() or None,
+            "views": int(views),
+            "engaged_views": int(engaged),
+            "average_view_duration_seconds": duration,
+            **window,
+        }
+        comparison_identity = (report["script_key"], report.get("production_mode"),
+                               report.get("paired_comparison_eligible", True))
+        by_video[youtube_id][path] = observation, _number(row, "revenue_usd_7d"), comparison_identity
+
+    outcomes = {}
+    for evidence in by_video.values():
+        first = next(iter(evidence.values()))
+        if any(candidate != first for candidate in evidence.values()):
+            continue
+        # Prefer the sidecar beside the recorded MP4 when a backup also has a CSV row.
+        path = next(iter(evidence))
+        for candidate in evidence:
+            video_path = reports[candidate].get("video_path")
+            if (isinstance(video_path, str) and Path(video_path).suffix.lower() == ".mp4"
+                    and str(Path(video_path).with_suffix(".production.json")) == candidate):
+                path = candidate
+                break
+        observation, revenue, _ = first
+        outcomes[path] = observation, revenue
+    return outcomes
 
 
 def summarize(outputs_dir: Path, review_file: Path) -> dict:
@@ -100,7 +179,7 @@ def summarize(outputs_dir: Path, review_file: Path) -> dict:
     reviews = {}
     with review_file.open(encoding="utf-8", newline="") as file:
         reader = csv.DictReader(file)
-        if not (set(FIELDS) - {ENGAGED_FIELD}).issubset(reader.fieldnames or []):
+        if not (set(FIELDS) - set(OPTIONAL_REVIEW_FIELDS)).issubset(reader.fieldnames or []):
             raise ValueError("검토 CSV의 열이 누락되었습니다.")
         for row in reader:
             path = str(Path(row["report_path"]).resolve())
@@ -112,24 +191,7 @@ def summarize(outputs_dir: Path, review_file: Path) -> dict:
             row[PUBLIC_FIELD] = release
             reviews[path] = row
 
-    published_cuts = []
-    for path, row in sorted(reviews.items()):
-        report = reports[path]
-        if (row[PUBLIC_FIELD] != "yes" or not report.get("youtube_id")
-                or report.get("quality_passed") is not True):
-            continue
-        views, engaged, duration = _retention(row)
-        if views is None or engaged is None or duration is None:
-            continue
-        published_cuts.append({
-            "youtube_id": report["youtube_id"],
-            "title": report.get("title"),
-            "source_url": report.get("source_url"),
-            "editorial_verdict": row["accepted"].strip().lower() or None,
-            "views": int(views),
-            "engaged_views": int(engaged),
-            "average_view_duration_seconds": duration,
-        })
+    verified = _verified_outcomes(reports, reviews)
 
     grouped = defaultdict(lambda: defaultdict(list))
     for path, report in reports.items():
@@ -160,26 +222,18 @@ def summarize(outputs_dir: Path, review_file: Path) -> dict:
             totals[mode]["cost"] += _number(rows[mode], "billed_cost_usd")
         complete += 1
 
-        if not all(accepted.values()):
+        if not all(accepted.values()) or any(modes[mode][0] not in verified for mode in totals):
             continue
-        metrics = {}
-        for mode in totals:
-            row = rows[mode]
-            metrics[mode] = (*_retention(row), _number(row, "revenue_usd_7d"))
-        if any(not reports[modes[mode][0]].get("youtube_id")
-               or rows[mode][PUBLIC_FIELD] != "yes" or
-               any(value is None for value in metrics[mode][:3]) for mode in totals):
-            continue
+        metrics = {mode: verified[modes[mode][0]] for mode in totals}
         outcome_pairs += 1
-        for mode in totals:
-            views, engaged, duration, _revenue = metrics[mode]
-            outcomes[mode]["views"] += views
-            outcomes[mode]["engaged_views"] += engaged
-            outcomes[mode]["watch_seconds"] += engaged * duration
-        if all(metrics[mode][3] is not None for mode in totals):
+        for mode, (observation, _) in metrics.items():
+            outcomes[mode]["views"] += observation["views"]
+            outcomes[mode]["engaged_views"] += observation["engaged_views"]
+            outcomes[mode]["watch_seconds"] += observation["engaged_views"] * observation["average_view_duration_seconds"]
+        if all(revenue is not None for _, revenue in metrics.values()):
             revenue_pairs += 1
             for mode in totals:
-                outcomes[mode]["revenue"] += metrics[mode][3]
+                outcomes[mode]["revenue"] += metrics[mode][1]
 
     editorial_paths = [path for path in reports if path not in paired_paths]
     editorial_complete = editorial_accepted = 0
@@ -201,17 +255,13 @@ def summarize(outputs_dir: Path, review_file: Path) -> dict:
             editorial_complete += 1
             editorial_accepted += accepted
             editorial_cost += cost
-        if (not accepted or not reports[path].get("youtube_id")
-                or row[PUBLIC_FIELD] != "yes"):
+        if not accepted or path not in verified:
             continue
-        views, engaged, duration = _retention(row)
-        if views is None or engaged is None or duration is None:
-            continue
+        observation, revenue = verified[path]
         editorial_outcome_count += 1
-        editorial_views += views
-        editorial_engaged += engaged
-        editorial_watch_seconds += engaged * duration
-        revenue = _number(row, "revenue_usd_7d")
+        editorial_views += observation["views"]
+        editorial_engaged += observation["engaged_views"]
+        editorial_watch_seconds += observation["engaged_views"] * observation["average_view_duration_seconds"]
         if revenue is not None:
             editorial_revenue_count += 1
             editorial_revenue += revenue
@@ -284,7 +334,7 @@ def summarize(outputs_dir: Path, review_file: Path) -> dict:
             "revenue_usd": round(editorial_revenue, 4)
             if editorial_revenue_count == editorial_outcome_count else None,
         } if editorial_outcome_count else None,
-        "published_cuts_7d": published_cuts,
+        "published_cuts_7d": [observation for observation, _ in verified.values()],
         "complete_7d_outcome_pairs": outcome_pairs,
         "complete_7d_revenue_pairs": revenue_pairs,
         "outcomes_7d": {

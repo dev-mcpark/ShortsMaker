@@ -14,6 +14,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, JsonValue, TypeAdapter, ValidationError
 
 from shorts_maker.planner.models import ShortsScript
+from shorts_maker.services.episode_cut_review import requires_cut_review, verify_cut_review
 from shorts_maker.services.operating_budget import episode_environment, episode_path, load_episode
 from shorts_maker.services.operating_status import schedule_sha256
 from shorts_maker.services.production_service import ProductionResult, ProductionService, script_sha256
@@ -219,8 +220,11 @@ async def execute_action(request: StudioAction, path: Path, digest: str):
                 raise ValueError('내레이션의 요청 상한이 필요합니다.')
             result = await service.prepare_narration(script, request_budget_usd=request.narration_budget_usd)
         elif request.operation in {'edit', 'local_edit'}:
+            proof_scope = ({'veo_story_episode_id': record['id']}
+                           if await asyncio.to_thread(requires_cut_review, schedule, script) else {})
             result = await service.produce_video(script, manual_clip_paths=request.manual_clip_paths,
-                prepared_audio_paths=request.prepared_audio_paths, retain_narration=True, finish_phase=request.finish_phase)
+                prepared_audio_paths=request.prepared_audio_paths, retain_narration=True,
+                finish_phase=request.finish_phase, **proof_scope)
         else:
             if not request.video_path or request.metadata is None:
                 raise ValueError('검토한 완성본과 게시 정보가 필요합니다.')
@@ -239,8 +243,13 @@ async def execute_action(request: StudioAction, path: Path, digest: str):
                 raise ValueError('검토한 완성본 또는 제작 기록이 변경됐습니다. 영상을 다시 확인하세요.')
             if report.get('source_url') != script.source_url:
                 raise ValueError('완성본의 출처가 현재 회차 대본과 다릅니다.')
+            episode_review = {}
+            if not report.get('youtube_id') and (report.get('veo_story_episode_id')
+                    or await asyncio.to_thread(requires_cut_review, schedule, script)):
+                await asyncio.to_thread(verify_cut_review, schedule, script, report)
+                episode_review['reviewed_veo_episode_id'] = record['id']
             result = await service.upload_to_youtube(
-                request.video_path, request.metadata, expected_video_sha256=request.video_sha256,
+                request.video_path, request.metadata, expected_video_sha256=request.video_sha256, **episode_review,
             )
         if isinstance(result, str):
             payload = {'kind': 'path', 'value': result}

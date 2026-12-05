@@ -735,6 +735,8 @@ class ProductionService:
         finish_phase: bool = True,
         prepared_audio_paths: Optional[List[str]] = None,
         retain_narration: bool = False,
+        *,
+        veo_story_episode_id: str | None = None,
     ) -> ProductionResult:
         """
         스크립트에서 비디오 생성
@@ -939,6 +941,12 @@ class ProductionService:
             self._update_progress(ProductionPhase.EDITING, 0, "비디오 편집 시작...")
 
             editor = editor or self._get_editor()
+            manual_hashes = {
+                scene.scene_number: await asyncio.to_thread(self._video_hash, manual_paths[scene.scene_number])
+                for index, scene in enumerate(script.scenes)
+                if (veo_story_episode_id and scene.scene_number in manual_paths
+                    and scene_mode(script.generation_mode, scene, index) == 'video')
+            }
 
             if self.is_cancelled():
                 return self._failed_result("사용자에 의해 취소됨", clips)
@@ -956,6 +964,9 @@ class ProductionService:
 
             if not video_path or not os.path.exists(video_path):
                 return self._failed_result("비디오 편집 실패", clips)
+            for number, digest in manual_hashes.items():
+                if await asyncio.to_thread(self._video_hash, manual_paths[number]) != digest:
+                    return self._failed_result(f'편집 중 장면 {number}의 원본 파일이 변경됐습니다.', clips, video_path)
 
             quality_error = None
             video_sha256 = None
@@ -982,6 +993,7 @@ class ProductionService:
                 "script_sha256": (script_sha256(script.model_dump(mode='json'))
                                   if isinstance(script, ShortsScript) else None),
                 "production_mode": self.mode,
+                **({"veo_story_episode_id": veo_story_episode_id} if veo_story_episode_id else {}),
                 "paired_comparison_eligible": not bool(manual_paths),
                 "scenes": [
                     {
@@ -995,6 +1007,8 @@ class ProductionService:
                             "cache" if cached_paths[index] else "generated"
                         ),
                         "raw_clip_sha256": raw_hashes.get(scene.scene_number),
+                        **({"manual_clip_sha256": manual_hashes[scene.scene_number]}
+                           if scene.scene_number in manual_hashes else {}),
                     }
                     for index, (scene, mode) in enumerate(zip(script.scenes, visual_modes))
                 ],
@@ -1058,6 +1072,7 @@ class ProductionService:
         metadata: Dict[str, Any],
         *,
         expected_video_sha256: str | None = None,
+        reviewed_veo_episode_id: str | None = None,
     ) -> ProductionResult:
         """
         YouTube에 비디오 업로드
@@ -1086,6 +1101,9 @@ class ProductionService:
                         or report.get("quality_passed") is not True):
                     raise ValueError("영상과 일치하는 품질 통과 기록이 없습니다")
                 existing_id = report.get("youtube_id")
+                if (not existing_id and report.get('veo_story_episode_id')
+                        and report['veo_story_episode_id'] != reviewed_veo_episode_id):
+                    raise ValueError('이 영상은 기존 예약 회차를 연결한 뒤 Veo 완성본 검토와 업로드를 진행하세요.')
                 if existing_id is not None and (not isinstance(existing_id, str)
                                                 or not existing_id.strip()):
                     raise ValueError("기존 YouTube ID가 올바르지 않습니다")
