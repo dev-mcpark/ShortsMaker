@@ -16,7 +16,7 @@ from shorts_maker.gui.components.review_continuation import (
     render_archived_review_browser, render_review_acceptance, render_review_continuation,
 )
 from shorts_maker.gui.components.queue_host_panel import render_queue_host_panel
-from shorts_maker.gui.components.scheduled_run_view import STOP_GUIDANCE
+from shorts_maker.gui.components.scheduled_run_view import STOP_GUIDANCE, pending_review_label
 from shorts_maker.gui.components.scheduled_script_history import render_script_history_browser
 from shorts_maker.services.operating_status import schedule_sha256
 from shorts_maker.services.scheduled_script_history import current_revision_copy
@@ -388,9 +388,15 @@ def render_scheduling_tab(
                                                 ui.label('예약 시각 도달 · 에이전트 제작 인계 대기 · API 호출 없음').classes(
                                                     'text-xs text-amber-300')
                                             elif not enabled and schedule.get('last_result') == 'script_review_pending':
-                                                ui.label('비공개 완성본 사용자 채택 대기' if schedule.get('last_youtube_id')
-                                                         else '각본·장면 검토 대기 · 제작·업로드 결과는 별도 확인').classes(
-                                                    'text-xs text-amber-300')
+                                                if schedule.get('last_youtube_id'):
+                                                    ui.label('제작·YouTube 비공개 업로드 완료').classes('text-sm text-teal-300')
+                                                    ui.label('완성본 채택 여부 확인 대기').classes('text-sm text-amber-300')
+                                                    if not schedule.get('direct_url') and schedule.get('frequency') in INTERVAL_WEEKS:
+                                                        ui.label('다음 회차 일시정지 · 채택을 보류하고 다음 회차만 예약할 수 있습니다.').classes(
+                                                            'text-xs text-slate-300 break-words')
+                                                else:
+                                                    ui.label(pending_review_label(False)).classes(
+                                                        'text-xs text-amber-300')
 
                                                 def load_pending_script(expected=schedule):
                                                     sid = expected['id']
@@ -601,7 +607,10 @@ def render_scheduling_tab(
                                         with ui.row().classes('items-center gap-2'):
                                             ui.badge(f'#{run_count}').props('color=blue-grey-8 text-color=white').classes('text-xs')
                                             stop = STOP_GUIDANCE.get(last_result)
-                                            ui.badge(stop[0] if stop else last_result).props(
+                                            label = stop[0] if stop else last_result
+                                            if last_result == 'script_review_pending':
+                                                label = pending_review_label(bool(schedule.get('last_youtube_id')))
+                                            ui.badge(label).props(
                                                 f'color={color}-9 text-color=white').classes('text-xs')
 
                 history_list()

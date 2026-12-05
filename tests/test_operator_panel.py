@@ -204,6 +204,28 @@ class OperatorPanelTests(IsolatedAsyncioTestCase):
             self.assertIn(label, text)
         self.assertEqual(self.manager.filename.read_bytes(), before)
 
+    async def test_attached_upload_and_paused_next_slot_are_visible_on_the_schedule_card(self):
+        self.manager.update_schedule(self.schedule['id'], {
+            'frequency': 'Every Week', 'first_run_at': '2026-12-02T10:06:00',
+            'scheduled_for': '2026-12-02T10:06:00', 'last_run': '2026-12-04T12:54:37',
+        })
+        attached = self.manager.record_private_review_copy(self.schedule['id'], str(self.video))
+        before = self.manager.filename.read_bytes()
+        with self.client, ui.column() as root, patch.object(scheduling_tab, 'schedule_manager', self.manager), patch.object(
+                scheduling_tab, 'load_source_catalog', return_value=(object(), {})), patch.object(ui, 'timer'):
+            scheduling_tab.render_scheduling_tab(self.state)
+
+        text = self.text(root)
+        self.assertIn('제작·YouTube 비공개 업로드 완료', text)
+        self.assertIn('완성본 채택 여부 확인 대기', text)
+        self.assertIn('다음 회차 일시정지', text)
+        self.assertIn('채택 보류·다음 회차 예약', text)
+        self.assertIn('비공개 업로드 완료 · 완성본 채택 대기', text)
+        self.assertNotIn('script_review_pending', text)
+        self.assertNotIn('검토할 각본 불러오기', text)
+        self.assertFalse(attached['enabled'])
+        self.assertEqual(before, self.manager.filename.read_bytes())
+
     def prepare_revision(self):
         self.state.load_saved_script(script().model_copy(update={'title': '직접 다듬은 대본'}))
         self.state.confirm_script_review()

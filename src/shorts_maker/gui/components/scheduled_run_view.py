@@ -1,5 +1,10 @@
 """User-facing explanations of saved schedule stop states."""
 
+
+def pending_review_label(has_upload: bool) -> str:
+    return '비공개 업로드 완료 · 완성본 채택 대기' if has_upload else '각본·장면 검토 대기'
+
+
 STOP_GUIDANCE = {
     'source_unavailable': ('RSS 피드를 읽지 못함',
                            '소재·출처에서 RSS 주소를 확인하고, 제작 작업실의 무료 RSS 기사 조회로 확인하세요.'),

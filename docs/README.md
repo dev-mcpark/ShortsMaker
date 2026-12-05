@@ -10,6 +10,8 @@
 
 `ScheduleManager` records a confirmed pre-scoring RSS read failure on the same waiting agent episode. `operating_status.py` exposes the reason, and `operator_panel.py` offers the existing source picker and budget-checked planning confirmation to resume.
 
+`scheduling_tab.py` displays private delivery, owner review and the cadence pause separately for an attached review copy. `scheduled_run_view.pending_review_label` keeps the episode panel and execution history consistent for the saved `script_review_pending` state.
+
 `scheduled_script_history.py` checks the current revision file at workspace entry and scoped execution. Its explicit recovery operation recreates a missing Studio-managed copy from the current run's verified history at the same path. The operator panel exposes the action after a missing-file status read.
 
 `publishing_tab.py` uses the production report to prefill primary and supporting source links. The explicit missing-credit action and pre-dispatch check share `source_credited_description` with existing link handling. `ProductionService` retains the final source check before any upload claim.
