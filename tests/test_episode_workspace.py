@@ -640,17 +640,45 @@ httpx.HTTPTransport.handle_request = httpx.AsyncHTTPTransport.handle_async_reque
                 client.delete()
         self.scoped_env()
         request, path, request_digest = self.request('upload', video_path=str(video), video_sha256=digest,
-                                                     metadata={'title': '검토본'})
+            metadata={'title': '검토본', 'description': self.script.source_url, 'contains_synthetic_media': False})
+        upload = AsyncMock(return_value='fixture_cut_123')
+        original_raw = raw_paths[1].read_bytes()
         with patch.object(settings, 'paid_production_enabled', False), patch.object(
                 settings, 'max_visual_cost_usd', 0), patch.object(
-                ProductionService, 'upload_to_youtube', new_callable=AsyncMock) as upload:
-            upload.return_value = ProductionResult(success=True)
-            await action.execute_action(request, path, request_digest)
-            self.assertEqual(upload.await_args.kwargs['reviewed_veo_episode_id'], self.record['id'])
+                ProductionService, '_get_uploader', return_value=SimpleNamespace(upload=upload)), patch(
+                'shorts_maker.services.production_service.check_video_quality'):
             raw_paths[1].write_bytes(b'changed')
             with self.assertRaisesRegex(ValueError, '원본'):
                 await action.execute_action(request, path, request_digest)
+            upload.assert_not_awaited()
+            raw_paths[1].write_bytes(original_raw)
+            response = await action.execute_action(request, path, request_digest)
+            self.assertTrue(response['value']['success'], response['value']['error'])
             upload.assert_awaited_once()
+
+        self.pending.unlink()
+        info = self.manager.pending_video_info(self.schedule['id'], str(video))
+        raw_paths[1].write_bytes(b'changed after submission')
+        sidecar = video.with_suffix('.production.json')
+        saved = json.loads(sidecar.read_text())
+        self.assertEqual(info['youtube_id'], 'fixture_cut_123')
+        receipt = saved['youtube_veo_cut_review']
+        self.assertEqual(receipt['youtube_id'], info['youtube_id'])
+        self.assertEqual(receipt['veo_scenes'][1]['clip_sha256'], hashlib.sha256(original_raw).hexdigest())
+        # Earlier reports have no upload-time snapshot and still use the original check.
+        sidecar.write_text(json.dumps({key: value for key, value in saved.items() if key != 'youtube_veo_cut_review'}))
+        with self.assertRaisesRegex(ValueError, '원본'):
+            self.manager.pending_video_info(self.schedule['id'], str(video))
+        for field, different in (('youtube_id', 'another_id'), ('episode_id', 'another_episode'),
+                                 ('video_sha256', 'a' * 64), ('script_sha256', 'b' * 64)):
+            sidecar.write_text(json.dumps({**saved, 'youtube_veo_cut_review': {**receipt, field: different}}))
+            with self.assertRaisesRegex(ValueError, '업로드 검토 기록'):
+                self.manager.pending_video_info(self.schedule['id'], str(video))
+        sidecar.write_text(json.dumps(saved))
+        attached = self.manager.record_private_review_copy(self.schedule['id'], str(video), expected_video_info=info)
+        self.assertEqual(attached['last_youtube_id'], 'fixture_cut_123')
+        self.assertFalse(attached['enabled'])
+        self.assertEqual(attached['last_result'], 'script_review_pending')
 
     async def test_private_upload_of_finished_cut_uses_same_episode_with_stale_ledgers(self):
         video = settings.output_dir / 'finished.mp4'

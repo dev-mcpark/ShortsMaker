@@ -121,7 +121,7 @@ def save_cut_review(manager, scope: dict, script: ShortsScript, video_path: str,
                 temporary.unlink(missing_ok=True)
 
 
-def verify_cut_review(schedule: dict, script: ShortsScript, report: dict) -> None:
+def verify_cut_review(schedule: dict, script: ShortsScript, report: dict) -> dict:
     try:
         _, review = read_episode_object(_receipt_path(schedule, report))
     except FileNotFoundError as error:
@@ -132,4 +132,18 @@ def verify_cut_review(schedule: dict, script: ShortsScript, report: dict) -> Non
     evidence = _bound_evidence(schedule, script, report, rows[1].get('scene_number'))
     if any(review.get(key) != value for key, value in evidence.items()):
         raise ValueError('대본·영상 또는 승인한 Veo 원본이 달라졌습니다. 완성본을 다시 검토하세요.')
-    _notes(review.get('opening_note'), review.get('payoff_note'))
+    notes = _notes(review.get('opening_note'), review.get('payoff_note'))
+    return {**evidence, **notes, 'source_url': script.source_url}
+
+
+def check_upload_review_binding(review: object, report: dict, episode_id: str | None, *,
+                                youtube_id: str | None = None) -> None:
+    """Check a captured review's identity without reading mutable scene assets."""
+    expected = {'schema_version': 1, 'episode_id': episode_id, 'script_sha256': report.get('script_sha256'),
+                'video_path': report.get('video_path'), 'video_sha256': report.get('video_sha256'),
+                'source_url': report.get('source_url')}
+    if youtube_id is not None:
+        expected['youtube_id'] = youtube_id
+    if (not episode_id or not isinstance(review, dict)
+            or any(review.get(key) != value for key, value in expected.items())):
+        raise ValueError('회차·대본·영상 또는 YouTube ID와 Veo 업로드 검토 기록이 일치하지 않습니다.')

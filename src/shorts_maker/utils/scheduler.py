@@ -774,7 +774,12 @@ class ScheduleManager:
                 or schedule.get('last_video_sha256') != video_sha256
                 or schedule['last_youtube_id'] != video_id):
             raise ValueError("이미 연결된 비공개 검토본의 경로·영상 해시·YouTube ID와 일치해야 합니다.")
-        if (not schedule.get('last_youtube_id') and schedule.get('review_operator') == 'agent'
+        if not schedule.get('last_youtube_id') and 'youtube_veo_cut_review' in report:
+            from shorts_maker.services.episode_cut_review import check_upload_review_binding
+
+            check_upload_review_binding(report['youtube_veo_cut_review'], report, schedule.get('last_episode_id'),
+                                        youtube_id=video_id)
+        elif (not schedule.get('last_youtube_id') and schedule.get('review_operator') == 'agent'
                 and schedule.get('last_episode_id') and (report.get('veo_story_episode_id')
                     or schedule.get('veo_story_episode_id') == schedule['last_episode_id']
                     or schedule['last_script'].get('generation_mode') in {'hybrid', 'video'})):

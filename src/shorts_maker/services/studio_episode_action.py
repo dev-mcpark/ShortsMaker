@@ -246,8 +246,7 @@ async def execute_action(request: StudioAction, path: Path, digest: str):
             episode_review = {}
             if not report.get('youtube_id') and (report.get('veo_story_episode_id')
                     or await asyncio.to_thread(requires_cut_review, schedule, script)):
-                await asyncio.to_thread(verify_cut_review, schedule, script, report)
-                episode_review['reviewed_veo_episode_id'] = record['id']
+                episode_review['veo_cut_review'] = await asyncio.to_thread(verify_cut_review, schedule, script, report)
             result = await service.upload_to_youtube(
                 request.video_path, request.metadata, expected_video_sha256=request.video_sha256, **episode_review,
             )

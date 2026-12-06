@@ -578,6 +578,7 @@ class ProductionService:
 
     def _record_upload(
         self, video_path: str, video_id: str, upload_body: dict, *, expected_video_sha256: str | None = None,
+        veo_cut_review: dict | None = None,
     ) -> Optional[str]:
         path = Path(video_path).with_suffix(".production.json")
         if not path.is_file():
@@ -593,6 +594,12 @@ class ProductionService:
                 or self._video_hash(video_path) != expected_video_sha256
             ):
                 raise ValueError("업로드 중 완성본 또는 제작 기록이 변경됐습니다")
+            if veo_cut_review is not None:
+                from shorts_maker.services.episode_cut_review import check_upload_review_binding
+
+                episode_id = report.get('veo_story_episode_id') or veo_cut_review.get('episode_id')
+                check_upload_review_binding(veo_cut_review, report, episode_id)
+                report['youtube_veo_cut_review'] = {**veo_cut_review, 'youtube_id': video_id}
         except (OSError, ValueError, TypeError) as error:
             self.logger.warning(f"제작 기록을 갱신할 수 없습니다: {error}")
             return None
@@ -1072,7 +1079,7 @@ class ProductionService:
         metadata: Dict[str, Any],
         *,
         expected_video_sha256: str | None = None,
-        reviewed_veo_episode_id: str | None = None,
+        veo_cut_review: dict | None = None,
     ) -> ProductionResult:
         """
         YouTube에 비디오 업로드
@@ -1101,9 +1108,14 @@ class ProductionService:
                         or report.get("quality_passed") is not True):
                     raise ValueError("영상과 일치하는 품질 통과 기록이 없습니다")
                 existing_id = report.get("youtube_id")
-                if (not existing_id and report.get('veo_story_episode_id')
-                        and report['veo_story_episode_id'] != reviewed_veo_episode_id):
-                    raise ValueError('이 영상은 기존 예약 회차를 연결한 뒤 Veo 완성본 검토와 업로드를 진행하세요.')
+                if not existing_id:
+                    episode_id = report.get('veo_story_episode_id')
+                    if episode_id and veo_cut_review is None:
+                        raise ValueError('이 영상은 기존 예약 회차를 연결한 뒤 Veo 완성본 검토와 업로드를 진행하세요.')
+                    if veo_cut_review is not None:
+                        from shorts_maker.services.episode_cut_review import check_upload_review_binding
+
+                        check_upload_review_binding(veo_cut_review, report, episode_id or veo_cut_review.get('episode_id'))
                 if existing_id is not None and (not isinstance(existing_id, str)
                                                 or not existing_id.strip()):
                     raise ValueError("기존 YouTube ID가 올바르지 않습니다")
@@ -1190,6 +1202,7 @@ class ProductionService:
             if video_id:
                 report_path = await asyncio.to_thread(
                     self._record_upload, video_path, video_id, upload_body, expected_video_sha256=current_hash,
+                    veo_cut_review=veo_cut_review,
                 )
                 if not report_path:
                     return self._failed_result(
