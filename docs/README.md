@@ -34,7 +34,7 @@ The typed scoped upload action opens the existing episode and runs with paid gen
 
 `operating_budget.py` shares the episode's existing baseline subtraction with the read-only reservation breakdown. It groups reservation timestamps into days using the existing provider time zones in `budget_calendar.py` and retains the ledger month separately. `episode_reservation_panel.py` exposes that breakdown in the current episode without requiring a valid new monthly opening or querying a provider.
 
-`existing_scene_picker.py` accepts a time range after previewing an eligible saved clip. `existing_scene_clips.py` cuts the verified original bytes locally with FFmpeg and rechecks the source and any native approval after encoding. The existing validated manual import owns the final workspace write.
+`existing_scene_picker.py` accepts a time range after previewing an eligible saved clip. `existing_scene_clips.py` cuts the verified original bytes locally with FFmpeg and rechecks the source and any native approval after encoding. For a native raw with a retained request, `raw_segments.py` stores the exact derived digest and time range under its current source, script, scene and first-frame identity. The existing validated manual import owns the final workspace write. `episode_cut_review.py` uses the rendered report's manual input digest to verify that receipt and the current original before a new private submission.
 
 `revision_validation.py` verifies the currently applied episode revision against its reassessment history, exact revision request and named model-review record. `script_review_panel.py` displays the retained excerpt and owner rationale independently of model verdicts for the applied script.
 

@@ -13,6 +13,7 @@ from shorts_maker.services.operating_budget import episode_path
 from shorts_maker.services.operating_status import read_episode_object
 from shorts_maker.services.production_service import script_sha256
 from shorts_maker.services.raw_review import retained_raw_request, verified_raw_clip
+from shorts_maker.services.raw_segments import read_approved_segment
 from shorts_maker.services.script_reviews import read_script_reviews
 from shorts_maker.services.upload_evidence import has_unresolved_upload_claim
 from shorts_maker.services.visual_cost import VIDEO_USD_PER_SECOND, scene_mode
@@ -72,9 +73,12 @@ def _bound_evidence(schedule: dict, script: ShortsScript, report: dict, payoff: 
         raw_digest = verified_raw_clip(script, scene, raw['clip_path'], frame)
         row = matches[0]
         used_digest = row.get('manual_clip_sha256' if row.get('source') == 'manual' else 'raw_clip_sha256')
+        shot = {'scene_number': number, 'frame_sha256': frame, 'clip_sha256': raw_digest, 'model': raw['model']}
         if used_digest != raw_digest:
-            raise ValueError(f'완성본의 장면 {number}에 승인한 Veo 원본을 연결하고 다시 편집하세요.')
-        evidence.append({'scene_number': number, 'frame_sha256': frame, 'clip_sha256': raw_digest, 'model': raw['model']})
+            if row.get('source') != 'manual':
+                raise ValueError(f'완성본의 장면 {number}에 승인한 Veo 원본을 연결하고 다시 편집하세요.')
+            shot['trim'] = read_approved_segment(script, scene, raw, used_digest)
+        evidence.append(shot)
     return {'schema_version': 1, 'episode_id': schedule['last_episode_id'], 'script_sha256': script_digest,
             'video_path': report['video_path'], 'video_sha256': report['video_sha256'], 'veo_scenes': evidence}
 

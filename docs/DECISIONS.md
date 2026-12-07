@@ -1366,6 +1366,10 @@ The owner found the Seoul Station topic weak even before considering the edit. I
 
 A published episode with a pending adoption decision can still inform topic choice. List confirmed releases with completed reporting-week data per cut in the private scorecard. Preserve the accepted-video and billed-cost cohorts. Use reach, the initial viewing decision and the rest of the viewing session as separate observations. Keep one tested change in the next brief, and promote a pattern into the standing selection criteria after it repeats across comparable releases. Store measured figures privately and pass editorial observations to the existing planner as applicable.
 
+## 2026-12-07 — Preserve approved Veo provenance when trimming in Studio
+
+Retain the exact segment digest and selected range when Studio locally cuts a reviewed native Veo original tied to a saved request. Bind the segment to the original bytes, the approved first frame and the exact script and scene. For a manual input in a core scene, accept either the byte-identical approved original or a Studio segment verified against that original and the production report. The editor still records muted whole-cut observations for the actual render. Stills, arbitrary substitutes and changed or excluded originals cannot provide the required Veo evidence.
+
 ## 2026-12-07 — Keep the same episode after an editorial source rejection
 
 When a chosen article's completed analysis cannot support the core Veo shots, retain its URL against the pending episode and expose another source choice. The episode baseline and the spent analysis reservation stay in place. Block the exact rejected URL for direct submission and exclude it from the episode's RSS scoring pool. A new choice is an explicit, budget-checked planning action. Provider failures and unknown results still require their existing reconciliation.
@@ -1382,7 +1386,7 @@ Verify the approved Veo opening and answer while preparing to submit a new priva
 
 The owner wants to move to another story when its core action cannot be shown through Veo. New video and hybrid plans require a source-supported opening shot and a later answering shot, both with meaningful motion that reads silently. Save both scene numbers in the model verdict. Use the next eligible RSS candidate after an editorial rejection. Keep diagrams and stills for secondary details and dedicated image comparisons. The later editorial review checks the actual approved Veo footage in the finished cut. Estimate both video shots and their first frames before new hybrid planning within the existing caps. Retain prior cuts, script hashes and review records.
 
-For new agent video and hybrid episodes, store the requirement with the episode. Require the approved opening and answer clip hashes and explicit mute-pass notes for the exact rendered file before scoped upload. Exact byte copies of approved originals qualify. If an editor recuts either core shot externally, use the normal approved-clip edit path to retain provenance. Existing attached reviews remain readable.
+For new agent video and hybrid episodes, store the requirement with the episode. Require the approved opening and answer clip hashes and explicit mute-pass notes for the exact rendered file before scoped upload. Exact byte copies of approved originals and verified Studio trims qualify. Existing attached reviews remain readable.
 
 ## 2026-11-27 — Keep a complete local edit inside its episode
 

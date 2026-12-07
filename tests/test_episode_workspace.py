@@ -578,8 +578,11 @@ httpx.HTTPTransport.handle_request = httpx.AsyncHTTPTransport.handle_async_reque
     async def test_veo_upload_binds_review_and_both_approved_originals_to_the_cut(self):
         from PIL import Image
         from shorts_maker.gui.components.publishing_tab import render_publishing_tab
+        from shorts_maker.services.episode_cut_review import _bound_evidence
+        from shorts_maker.services.existing_scene_clips import ExistingSceneClips
         from shorts_maker.services.raw_review import begin_raw_request, complete_raw_request, save_raw_verdict
         from shorts_maker.services.visual_review import approve_first_frame, inspect_frame
+        from shorts_maker.utils.veo_prompt_exporter import VeoPromptExporter
 
         opening = self.script.scenes[0].model_copy(update={'motion_instruction': 'Tilt down to show the opening.'})
         answer = opening.model_copy(update={'scene_number': 4, 'motion_instruction': 'Reveal the answer.'})
@@ -590,12 +593,16 @@ httpx.HTTPTransport.handle_request = httpx.AsyncHTTPTransport.handle_async_reque
         })
         self.enterContext(patch.object(settings, 'clips_dir', settings.output_dir / 'clips'))
         self.enterContext(patch.object(settings, 'scripts_dir', self.root / 'scripts'))
+        self.enterContext(patch.object(settings, 'temp_dir', settings.output_dir / 'temp'))
+        service = ProductionService(mode='video', editor_options={'bgm_volume': 0})
         rows, raw_paths = [], []
         for scene, color in zip(self.script.scenes, ('blue', 'green')):
-            frame, raw = settings.output_dir / f'{color}.png', settings.clips_dir / color / 'clip.mp4'
-            raw.parent.mkdir(parents=True)
+            frame = settings.output_dir / f'{color}.png'
             Image.new('RGB', (360, 640), color).save(frame)
             frame_digest = inspect_frame(str(frame))
+            raw = service._scene_cache_dir(scene, 'video', frame_digest, model_id='veo-3.1-lite-generate-001',
+                                           duration_seconds=4) / 'clip.mp4'
+            raw.parent.mkdir(parents=True)
             approve_first_frame(self.script, scene, str(frame), ['대상'], ['문구'], '승인', frame_digest)
             begin_raw_request(self.script, scene, str(raw), frame_digest, 'veo-3.1-lite-generate-001', 4)
             subprocess.run([FFMPEG_BINARY, '-hide_banner', '-loglevel', 'error', '-f', 'lavfi',
@@ -606,13 +613,42 @@ httpx.HTTPTransport.handle_request = httpx.AsyncHTTPTransport.handle_async_reque
             row = {'number': scene.scene_number, 'source': 'cache' if not rows else 'manual'}
             row['raw_clip_sha256' if not rows else 'manual_clip_sha256'] = hashlib.sha256(raw.read_bytes()).hexdigest()
             rows.append(row)
-        video = settings.output_dir / 'cut.mp4'
-        video.write_bytes(b'exact completed cut fixture')
-        digest = hashlib.sha256(video.read_bytes()).hexdigest()
-        report = {'schema_version': 1, 'video_path': str(video), 'video_sha256': digest,
+        full_shots = {'video_path': str(settings.output_dir / 'full.mp4'), 'video_sha256': '0' * 64,
             'quality_passed': True, 'source_url': self.script.source_url, 'scenes': rows,
             'veo_story_episode_id': self.record['id'], 'script_sha256': script_sha256(self.script.model_dump(mode='json'))}
-        video.with_suffix('.production.json').write_text(json.dumps(report))
+        original_digest = rows[1]['manual_clip_sha256']
+        self.assertEqual(_bound_evidence(self.schedule, self.script, full_shots, 4)['veo_scenes'][1]['clip_sha256'],
+                         original_digest)
+        reader = ExistingSceneClips(self.script, 4, service, None)
+        key, candidate = next((key, item) for key, item in reader.candidates().items()
+                              if item['label'].startswith('승인된 Veo 원본'))
+        self.assertEqual(candidate['label'], '승인된 Veo 원본 · 장면 4')
+        _, identity, _ = reader.preview(key, candidate)
+        segment = await asyncio.to_thread(reader.read, key, candidate, identity, (.25, .75))
+        exporter = VeoPromptExporter()
+        trimmed_clip = exporter.save_uploaded_clip(segment, exporter.create_workspace(self.script), 4)
+        audio = settings.output_dir / 'local-narration.mp3'
+        await asyncio.to_thread(subprocess.run, [FFMPEG_BINARY, '-hide_banner', '-loglevel', 'error',
+            '-f', 'lavfi', '-i', 'sine=f=440:d=1', str(audio)], check=True)
+        with patch.object(settings, 'paid_production_enabled', False), patch.object(
+                service, '_get_generator', side_effect=AssertionError('No paid visual requests')):
+            cut = await service.produce_video(self.script, {4: str(trimmed_clip)},
+                prepared_audio_paths=[str(audio)] * 2, veo_story_episode_id=self.record['id'])
+        self.assertTrue(cut.success, cut.error)
+        self.assertEqual(cut.estimated_visual_cost_usd, 0)
+        video = Path(cut.video_path)
+        report = json.loads(Path(cut.report_path).read_text())
+        digest = report['video_sha256']
+        rows = report['scenes']
+        self.assertEqual(rows[1]['manual_clip_sha256'], hashlib.sha256(segment).hexdigest())
+        self.assertNotEqual(rows[1]['manual_clip_sha256'], original_digest)
+        evidence = _bound_evidence(self.schedule, self.script, report, 4)['veo_scenes'][1]
+        self.assertEqual(evidence['clip_sha256'], original_digest)
+        self.assertEqual(evidence['trim']['segment_sha256'], rows[1]['manual_clip_sha256'])
+        self.assertEqual((evidence['trim']['start_seconds'], evidence['trim']['end_seconds']), (.25, .75))
+        with self.assertRaisesRegex(ValueError, '승인한 Veo 원본'):
+            changed = {**report, 'scenes': [rows[0], {**rows[1], 'manual_clip_sha256': 'a' * 64}]}
+            _bound_evidence(self.schedule, self.script, changed, 4)
         self.state.load_scheduled_script(self.manager, self.schedule['id'])
         self.state.confirm_script_review()
         self.state.final_video_path = str(video)
@@ -625,7 +661,7 @@ httpx.HTTPTransport.handle_request = httpx.AsyncHTTPTransport.handle_async_reque
                                if 'label' in widget._props}
                     entries['답을 보여주는 Veo 장면'].value = 4
                     entries['첫 장면에서 보이는 질문'].value = '첫 화면에서 질문이 보입니다.'
-                    entries['답이 보이는 시각과 내용'].value = '0:04에 답이 보입니다.'
+                    entries['답이 보이는 시각과 내용'].value = '0:01에 답이 보입니다.'
                     record_button = next(widget for widget in client.elements.values()
                                          if getattr(widget, 'text', '') == '이 완성본의 Veo 검토 저장')
                     callback = next(event.handler for event in record_button._event_listeners.values()
@@ -645,8 +681,13 @@ httpx.HTTPTransport.handle_request = httpx.AsyncHTTPTransport.handle_async_reque
         original_raw = raw_paths[1].read_bytes()
         with patch.object(settings, 'paid_production_enabled', False), patch.object(
                 settings, 'max_visual_cost_usd', 0), patch.object(
-                ProductionService, '_get_uploader', return_value=SimpleNamespace(upload=upload)), patch(
-                'shorts_maker.services.production_service.check_video_quality'):
+                ProductionService, '_get_uploader', return_value=SimpleNamespace(upload=upload)):
+            trim_record, = (settings.output_dir / 'evaluation' / 'visual_reviews').glob('*.trim-*.json')
+            original_record = trim_record.read_bytes()
+            trim_record.write_text(json.dumps({**json.loads(original_record), 'start_seconds': .3}))
+            with self.assertRaisesRegex(ValueError, '승인한 Veo 원본이 달라졌습니다'):
+                await action.execute_action(request, path, request_digest)
+            trim_record.write_bytes(original_record)
             raw_paths[1].write_bytes(b'changed')
             with self.assertRaisesRegex(ValueError, '원본'):
                 await action.execute_action(request, path, request_digest)

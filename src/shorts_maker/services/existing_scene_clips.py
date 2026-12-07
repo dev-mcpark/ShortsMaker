@@ -12,6 +12,7 @@ from PIL import Image, ImageOps
 
 from shorts_maker.services.asset_library import AssetLibrary
 from shorts_maker.services.raw_review import raw_review_status
+from shorts_maker.services.raw_segments import retain_rendered_segment
 from shorts_maker.services.visual_review import verified_first_frame
 from shorts_maker.utils.config import settings
 from shorts_maker.utils.media_validation import MAX_FRAME_BYTES, playable_video_duration
@@ -171,4 +172,6 @@ class ExistingSceneClips:
             content = _render_segment(content, *segment)
             if self.library._identity(self._path(key, candidate)) != identity:
                 raise ValueError('구간을 자르는 동안 재료 또는 판정이 변경됐습니다. 다시 선택하세요.')
+            if candidate['workspace'] is None:
+                retain_rendered_segment(self.script, self.scene, path, identity['sha256'], content, segment)
         return content
