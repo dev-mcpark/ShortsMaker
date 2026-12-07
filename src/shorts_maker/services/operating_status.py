@@ -21,6 +21,20 @@ def episode_source_url(schedule: dict) -> str | None:
     return url if isinstance(url, str) and type(run) is int and run == schedule.get('run_count') else None
 
 
+def rejected_episode_source_urls(schedule: dict) -> tuple[str, ...]:
+    rejected = schedule.get('episode_source_rejections')
+    if rejected is None:
+        return ()
+    if not isinstance(rejected, dict):
+        raise ValueError('회차에서 제외한 기사 기록을 확인하세요.')
+    if rejected.get('episode_id') != schedule.get('last_episode_id'):
+        return ()  # An older queue host may carry the field across a slot boundary.
+    urls = rejected.get('urls')
+    if not isinstance(urls, list) or not all(isinstance(url, str) and url for url in urls):
+        raise ValueError('회차에서 제외한 기사 기록을 확인하세요.')
+    return tuple(urls)
+
+
 def read_episode_object(path: Path) -> tuple[bytes, dict]:
     """Read a bounded local record from an episode's managed output folder."""
     details = path.lstat()
@@ -52,8 +66,12 @@ def operator_status(schedule: dict) -> dict:
         result['planning_auth_required'] = True
     if schedule.get('last_result') == 'operator_pending' and schedule.get('planning_source_unavailable'):
         result['planning_source_unavailable'] = True
+        if schedule['planning_source_unavailable'] == 'no_eligible_source':
+            result['planning_rss_no_eligible_source'] = True
     if source := episode_source_url(schedule):
         result['episode_source_url'] = source
+    if rejected := rejected_episode_source_urls(schedule):
+        result['rejected_episode_source_urls'] = list(rejected)
     if schedule.get('last_episode_id'):
         try:
             path = episode_path(schedule['last_episode_id'])

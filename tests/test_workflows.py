@@ -1161,6 +1161,29 @@ class WorkflowTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             planner._fetch_rss_feeds(limit_per_category=0)
 
+    def test_rss_scoring_pool_excludes_articles_rejected_in_the_same_episode(self):
+        planner = object.__new__(ScriptPlanner)
+        planner.logger = Mock()
+        feed = 'https://example.com/feed'
+        rejected, eligible = 'https://example.com/announcement', 'https://example.com/observed-action'
+        planner.rss_sources = {'City_Life': [feed]}
+        planner._load_url_history = Mock(return_value=[])
+        planner._validate_url = Mock(return_value=True)
+        planner._is_recent = Mock(return_value=True)
+        planner.rss_cache = SimpleNamespace(get=Mock(return_value=[
+            {'title': url, 'link': url, 'summary': 'Source summary ' * 20} for url in (rejected, eligible)
+        ]))
+        planner.excluded_rss_urls = (rejected,)
+        planner._remember_rss_urls = Mock()
+        planner._score_topics = AsyncMock(return_value=[])
+        self.assertEqual(asyncio.run(planner.plan_content()), (None, None))
+        self.assertEqual([row['url'] for row in planner._score_topics.await_args.args[0]], [eligible])
+        planner._score_topics.reset_mock()
+        planner.excluded_rss_urls = (rejected, eligible)
+        with self.assertRaisesRegex(ValueError, 'RSS_NO_ELIGIBLE_SOURCE'):
+            asyncio.run(planner.plan_content())
+        planner._score_topics.assert_not_awaited()
+
     def test_rss_category_choice_filters_sources_before_scoring(self):
         planner = object.__new__(ScriptPlanner)
         planner.logger = Mock()

@@ -10,6 +10,8 @@
 
 `ScheduleManager` records a confirmed pre-scoring RSS read failure on the same waiting agent episode. `operating_status.py` exposes the reason, and `operator_panel.py` offers the existing source picker and budget-checked planning confirmation to resume.
 
+A completed Veo-fit rejection of an article picked for that agent episode retains the rejected URL in the episode-bound schedule history and returns the same run to source selection. `pending_planning_source` rejects another direct submission of that URL and the scoped planner filters it from RSS before scoring. Studio explains the exclusion, requires another selection or an explicit switch to RSS, and uses the existing locked source write and budget confirmation. Unknown responses keep their original stop path.
+
 `scheduling_tab.py` displays private delivery, owner review and the cadence pause separately for an attached review copy. `scheduled_run_view.pending_review_label` keeps the episode panel and execution history consistent for the saved `script_review_pending` state.
 
 `episode_cut_review.py` verifies the two core Veo inputs for a new agent video or hybrid episode. It binds the approved originals and review notes to the episode, exact script and completed MP4. Publishing records the review. The scoped worker checks the live evidence before a new submission. `ProductionService` saves that verified snapshot with the confirmed private ID in the finished report. `ScheduleManager` and upload recovery check the frozen identity at first attachment, using the earlier live-evidence check for uploads made without a snapshot.

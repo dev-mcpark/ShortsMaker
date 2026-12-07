@@ -129,6 +129,39 @@ class OperatorPanelTests(IsolatedAsyncioTestCase):
                 self.assertEqual(before, self.manager.filename.read_bytes())
                 root.clear()
 
+    async def test_reopened_veo_source_rejection_offers_replacement_before_new_planning(self):
+        self.pending()
+        rejected = 'https://example.com/announcement'
+        sid = self.schedule['id']
+        self.schedule = self.manager.update_schedule(sid, {
+            'episode_source_url': rejected, 'episode_source_run_count': self.schedule['run_count'],
+            'episode_source_rejections': {'episode_id': self.episode['id'], 'urls': [rejected]},
+        })
+        root, refresh = self.render()
+        with self.client, patch.object(operator_panel, 'plan_pending_schedule', new_callable=AsyncMock) as plan:
+            await refresh()
+            await asyncio.sleep(0)
+            self.assertIn('도입과 답의 원문 근거가 부족했습니다', self.text(root))
+            self.assertNotIn('같은 회차 기획 재개', self.text(root))
+            self.click('다른 기사 지정 또는 RSS로 변경')
+            field = next(widget for widget in self.client.elements.values()
+                         if widget._props.get('label') == '이번 회차 기사 URL')
+            self.assertEqual(field.value, '')
+            field.value = 'https://example.com/source-with-motion'
+            self.click('이번 회차 출처 저장')
+            plan.assert_not_awaited()
+        self.attached.assert_called_once_with()
+        root.clear()
+        self.manager = ScheduleManager(str(self.manager.filename), queue_only=True)
+        self.schedule = self.manager.get_schedule(sid)
+        root, refresh = self.render()
+        with self.client:
+            await refresh()
+        await asyncio.sleep(0)
+        self.assertIn('같은 회차 기획 재개', self.text(root))
+        self.assertIn('https://example.com/source-with-motion', self.text(root))
+        self.assertIn('Veo 기준에서 제외된 기사 1건', self.text(root))
+
     async def test_bound_music_draft_opens_existing_text_after_explicit_confirmation(self):
         from shorts_maker.services.work_drafts import WriterSource, read_work_draft, saved_work_drafts, save_work_draft
 

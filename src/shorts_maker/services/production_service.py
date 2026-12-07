@@ -195,7 +195,8 @@ class ProductionService:
     def __init__(self, mode: str = "image", parallel_clips: bool = False,
                  character_overlay_config: Optional[CharacterOverlayConfig] = None,
                  editor_options: Optional[Dict[str, Any]] = None,
-                 max_veo_attempts: int = 1, preferred_max_scenes: int | None = None):
+                 max_veo_attempts: int = 1, preferred_max_scenes: int | None = None,
+                 excluded_rss_urls: tuple[str, ...] = ()):
         """
         ProductionService 초기화
 
@@ -213,6 +214,7 @@ class ProductionService:
             raise ValueError("max_veo_attempts는 1 이상이어야 합니다.")
         self.max_veo_attempts = max_veo_attempts
         self._preferred_max_scenes = preferred_max_scenes
+        self._excluded_rss_urls = excluded_rss_urls
         self._progress = ProductionProgress()
         self._cancelled = False
 
@@ -332,6 +334,7 @@ class ProductionService:
         if self._planner is None:
             self._planner = ScriptPlanner(generation_mode=self.mode)
             self._planner.preferred_max_scenes = self._preferred_max_scenes
+            self._planner.excluded_rss_urls = self._excluded_rss_urls
         return self._planner
 
     def _get_generator(self) -> VideoGenerator:

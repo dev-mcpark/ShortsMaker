@@ -610,7 +610,7 @@ class OperatingHandoffTests(unittest.TestCase):
             room = scheduled_planning.planning_preflight(self.manager, expected)
             self.assertEqual(room['max_fully_new_scenes'], 5)
             asyncio.run(self.manager._execute_pipeline(expected, operator=True))
-            service.assert_called_once_with(mode='video', preferred_max_scenes=5)
+            service.assert_called_once_with(mode='video', preferred_max_scenes=5, excluded_rss_urls=())
 
     def test_studio_planning_runs_only_fixed_existing_scoped_command(self):
         from test_gui_creation_flows import script
@@ -1193,6 +1193,71 @@ class OperatingHandoffTests(unittest.TestCase):
             self.assertEqual(recovered.get(key), stopped.get(key))
         self.assertEqual(episode_path(record['id']).read_bytes(), episode_before)
         self.assertEqual(episode_environment(record)[1], budget_before)
+
+    def test_veo_story_rejection_allows_new_article_without_restarting_the_episode(self):
+        record = self.queued_episode()
+        sid = self.schedule['id']
+        current = self.manager.get_schedule(sid)
+        rejected = 'https://example.com/unsuitable'
+        replacement = 'https://example.com/visible-action'
+        selected = self.manager.set_pending_episode_source(sid, rejected,
+            expected_schedule_sha256=schedule_sha256(current))
+        draft = ShortsScript(title='Visible action', description='Facts', tags=[], mood='calm',
+            style='documentary', generation_mode='video', source_name='Source', source_url=replacement,
+            scenes=[VideoScene(scene_number=1, visual_description='Action', script_text='원문 근거')])
+        failure = ProductionResult(success=False,
+            error='PLANNING_UNVERIFIED: VEO_STORY_UNSUITABLE: Veo 장면의 원문 근거가 부족합니다.')
+        no_candidates = ProductionResult(success=False,
+            error='PLANNING_UNVERIFIED: RSS_NO_ELIGIBLE_SOURCE: 이번 회차에 쓸 새 RSS 기사가 없습니다.')
+        base = episode_path(record['id'])
+        original_record = base.read_bytes()
+
+        async def reject_first_source(**kwargs):
+            self.assertEqual(kwargs['direct_url'], rejected)
+            openai_budget.reserve_openai_chat('gpt-4o-mini', [{'role': 'user', 'content': 'Fixture article'}], 128,
+                                              source_url=rejected)
+            return failure
+
+        with patch.dict(os.environ, {'SHORTSMAKER_EPISODE_ID': record['id']}), patch.object(
+                settings, 'paid_production_enabled', True), patch(
+                'shorts_maker.utils.bgm_manager.BGMManager.has_documented_track', return_value=True), patch(
+                'shorts_maker.uploader.youtube_uploader.YouTubeUploader.get_authenticated_service'), patch(
+                'shorts_maker.services.production_service.ProductionService.full_pipeline', new_callable=AsyncMock,
+                side_effect=reject_first_source) as pipeline:
+            asyncio.run(self.manager._execute_pipeline(selected, operator=True))
+            stopped = self.manager.get_schedule(sid)
+            self.assertEqual(stopped['last_result'], 'operator_pending')
+            self.assertFalse(stopped['enabled'])
+            self.assertEqual(operator_status(stopped)['rejected_episode_source_urls'], [rejected])
+            spent = operator_status(stopped)['budget']['openai_new_reserved_usd']
+            self.assertGreater(spent, 0)
+            with self.assertRaisesRegex(ValueError, '제외된 기사'):
+                self.manager.pending_planning_source(stopped)
+            with self.assertRaisesRegex(ValueError, '제외된 기사'):
+                self.manager.set_pending_episode_source(sid, rejected, expected_schedule_sha256=schedule_sha256(stopped))
+            pipeline.assert_awaited_once()
+            pending = base.with_suffix('.operation.pending.json')
+            pending.write_text('{}')
+            with self.assertRaisesRegex(ValueError, '미확인'):
+                self.manager.set_pending_episode_source(sid, replacement, expected_schedule_sha256=schedule_sha256(stopped))
+            pending.unlink()
+            rss = self.manager.set_pending_episode_source(sid, '', expected_schedule_sha256=schedule_sha256(stopped))
+            pipeline.side_effect = [no_candidates, ProductionResult(success=True, review_pending=True, script=draft)]
+            asyncio.run(self.manager._execute_pipeline(rss, operator=True))
+            rss_stopped = self.manager.get_schedule(sid)
+            self.assertEqual(rss_stopped['last_result'], 'operator_pending')
+            self.assertTrue(operator_status(rss_stopped)['planning_rss_no_eligible_source'])
+            changed = self.manager.set_pending_episode_source(sid, replacement,
+                expected_schedule_sha256=schedule_sha256(rss_stopped))
+            asyncio.run(self.manager._execute_pipeline(changed, operator=True))
+            self.assertEqual(pipeline.await_args.kwargs['direct_url'], replacement)
+        recovered = self.manager.get_schedule(sid)
+        self.assertEqual(recovered['last_result'], 'script_review_pending')
+        for key in ('last_episode_id', 'scheduled_for', 'run_count'):
+            self.assertEqual(recovered.get(key), stopped.get(key))
+        self.assertEqual(base.read_bytes(), original_record)
+        self.assertEqual(operator_status(recovered)['rejected_episode_source_urls'], [rejected])
+        self.assertEqual(operator_status(recovered)['budget']['openai_new_reserved_usd'], spent)
 
     def test_overdue_recovery_queues_latest_slot_once_and_records_missed_dates(self):
         first = datetime.now(ZoneInfo('Asia/Seoul')).replace(tzinfo=None) - timedelta(weeks=4, minutes=10)

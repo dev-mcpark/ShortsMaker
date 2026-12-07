@@ -40,7 +40,7 @@ _RUN_FIELDS = (
     'queued_at', 'last_episode_id',
     'scheduled_for', 'late_by_seconds', 'skipped_slots', 'script_revisions', 'last_script_path', 'review_continuation',
     'planning_auth_required', 'planning_source_unavailable', 'episode_source_url', 'episode_source_run_count',
-    'veo_story_episode_id',
+    'veo_story_episode_id', 'episode_source_rejections',
 )
 
 
@@ -459,6 +459,9 @@ class ScheduleManager:
 
     def pending_planning_source(self, schedule: dict) -> str | None:
         """Resolve a scheduled source, checking a one-episode choice against retained work."""
+        from shorts_maker.services.operating_status import rejected_episode_source_urls
+
+        rejected = rejected_episode_source_urls(schedule)
         url = schedule.get('episode_source_url')
         if url is None:
             return schedule.get('direct_url')
@@ -470,6 +473,8 @@ class ScheduleManager:
         if (schedule.get('direct_url') or not isinstance(url, str) or len(url) > 4096
                 or not SourceManager.is_allowed_url(url)):
             raise ValueError('이번 회차에 저장된 공개 기사 주소를 확인하세요.')
+        if url in rejected:
+            raise ValueError('Veo 장면 검토에서 제외된 기사입니다. 이번 회차에 다른 기사를 선택하세요.')
         for stored in self.load_schedules():
             for run in (stored, *stored.get('run_history', [])):
                 script = run.get('last_script')
@@ -479,7 +484,7 @@ class ScheduleManager:
         return url
 
     def set_pending_episode_source(self, schedule_id: str, url: str, *, expected_schedule_sha256: str) -> Dict[str, Any]:
-        """Save an editorial choice on an existing, unstarted agent slot."""
+        """Save an editorial choice on an agent slot awaiting a source."""
         from shorts_maker.services.operating_budget import episode_path
         from shorts_maker.services.operating_status import episode_source_url, schedule_sha256
 
@@ -920,7 +925,7 @@ class ScheduleManager:
         from shorts_maker.services.production_service import ProductionService
         from shorts_maker.services.google_budget import budget_status as google_budget_status
         from shorts_maker.services.openai_budget import budget_status as openai_budget_status
-        from shorts_maker.services.operating_status import episode_source_url
+        from shorts_maker.services.operating_status import episode_source_url, rejected_episode_source_urls
         from shorts_maker.utils.bgm_manager import BGMManager
         from shorts_maker.utils.config import settings
 
@@ -1023,7 +1028,9 @@ class ScheduleManager:
                     usd_krw_rate=settings.google_usd_krw_rate, visual_cap=settings.max_visual_cost_usd,
                 )
                 preferred_max_scenes = max_fitting or ScriptPlanner.MIN_SCENES
-            service = ProductionService(mode=mode, preferred_max_scenes=preferred_max_scenes)
+            rejected_sources = rejected_episode_source_urls(schedule) if operator else ()
+            service = ProductionService(mode=mode, preferred_max_scenes=preferred_max_scenes,
+                                        excluded_rss_urls=rejected_sources)
 
             # Persist the pause before the first paid call; a killed process cannot save a final result.
             started = {
@@ -1069,17 +1076,28 @@ class ScheduleManager:
             analysis_unverified = not result.success and _ARTICLE_ANALYSIS_UNVERIFIED in (result.error or "")
             scoring_unverified = not result.success and _TOPIC_SCORING_UNVERIFIED in (result.error or "")
             planning_unverified = not result.success and _PLANNING_UNVERIFIED in (result.error or "")
-            # This exact collector error occurs before the paid topic-scoring request.
-            source_unavailable = (not article_url and not result.success
-                                  and not result.video_path
-                                  and (result.error or "").startswith(
-                                      "PLANNING_UNVERIFIED: RSS_SOURCE_UNVERIFIED:"))
-            if operator and source_unavailable:
+            # These exact outcomes occur before the paid topic-scoring request.
+            pre_scoring_stop = not article_url and not result.success and not result.video_path
+            source_unavailable = pre_scoring_stop and (result.error or '').startswith(
+                'PLANNING_UNVERIFIED: RSS_SOURCE_UNVERIFIED:')
+            no_eligible_source = pre_scoring_stop and (result.error or '').startswith(
+                'PLANNING_UNVERIFIED: RSS_NO_ELIGIBLE_SOURCE:')
+            if operator and (source_unavailable or no_eligible_source):
                 self.update_schedule(schedule['id'], {
                     'last_result': 'operator_pending',
-                    'planning_source_unavailable': True,
+                    'planning_source_unavailable': 'no_eligible_source' if no_eligible_source else True,
                 })
-                self.logger.warning("RSS unavailable before paid planning; waiting for the same episode's source.")
+                self.logger.warning("No RSS source before topic scoring; waiting for the same episode's source.")
+                return
+            # This exact editorial rejection occurs after a known analysis result, before the writer request.
+            if (operator and article_url and article_url == episode_source_url(schedule) and not result.success
+                    and not result.video_path and (result.error or '').startswith('PLANNING_UNVERIFIED: VEO_STORY_UNSUITABLE:')):
+                self.update_schedule(schedule['id'], {
+                    'last_result': 'operator_pending',
+                    'episode_source_rejections': {'episode_id': schedule['last_episode_id'],
+                                                  'urls': [*rejected_sources, article_url]},
+                })
+                self.logger.info('The chosen source did not support a Veo story; waiting for another source.')
                 return
             rendered_failed = not result.success and bool(result.video_path)
             # Other failures pause before another scheduled paid round.

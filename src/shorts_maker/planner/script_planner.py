@@ -56,6 +56,7 @@ class ScriptPlanner:
     MIN_SCENES = 5
     MAX_SCENES = 7
     preferred_max_scenes: int | None = None
+    excluded_rss_urls: tuple[str, ...] = ()
     MIN_ARTICLE_WORDS = 100
     SUPPORTED_MOODS = (
         'suspense', 'sci-fi', 'corporate', 'emotional',
@@ -203,7 +204,7 @@ class ScriptPlanner:
         posts = []
         day = datetime.now().date().isoformat()
         url_history = self._load_url_history()
-        seen_urls = set(url_history)
+        seen_urls = set(url_history).union(self.excluded_rss_urls)
         source_groups = {}
         cache_hits = 0
         cache_misses = 0
@@ -502,6 +503,8 @@ class ScriptPlanner:
         # [Mode 2: RSS Discovery]
         candidates = await asyncio.to_thread(self._fetch_rss_feeds, category=topic or None)
         if not candidates:
+            if self.excluded_rss_urls:
+                raise ValueError('RSS_NO_ELIGIBLE_SOURCE: 이번 회차에 쓸 새 RSS 기사가 없습니다.')
             self.logger.warning("사용 가능한 RSS 기사가 없어 각본 생성을 중단합니다.")
             return None, None
 
