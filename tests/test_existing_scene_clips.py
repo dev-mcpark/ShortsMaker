@@ -17,7 +17,7 @@ from PIL import Image
 from shorts_maker.editor.video_editor import VideoEditor
 from shorts_maker.gui.components import existing_scene_picker, generation_tab
 from shorts_maker.gui.state.app_state import AppState
-from shorts_maker.services.existing_scene_clips import APPROVED_FIRST_FRAME, ExistingSceneClips
+from shorts_maker.services.existing_scene_clips import APPROVED_FIRST_FRAME, ExistingSceneClips, fill_missing_approved_clips
 from shorts_maker.services.raw_review import save_raw_verdict
 from shorts_maker.services.visual_review import approve_first_frame, inspect_frame
 from shorts_maker.utils.config import settings
@@ -318,3 +318,60 @@ class ExistingSceneClipsTests(IsolatedAsyncioTestCase):
                 await asyncio.gather(*(asyncio.all_tasks() - before))
                 state.manual_video_mode = True
             picker.assert_not_awaited()
+
+    async def test_manual_workspace_fills_only_empty_scenes_with_approved_native_bytes(self):
+        first = self.script.scenes[0]
+        self.script = self.script.model_copy(update={'scenes': [first, first.model_copy(update={'scene_number': 2}),
+                                                              first.model_copy(update={'scene_number': 3})]})
+        workspace = self.exporter.create_workspace(self.script)
+        override = self.exporter.save_uploaded_clip(self.video + b'local override', workspace, 1)
+        raw_paths = {}
+        for number, verdict in ((2, 'approved'), (3, 'rejected')):
+            image, _ = self.approve_image(f'frame-{number}.png', 'blue', scene_number=number)
+            raw = settings.clips_dir / f'native-{number}' / 'clip.mp4'
+            raw.parent.mkdir()
+            raw.write_bytes(self.video + f'raw {number}'.encode())
+            digest = inspect_frame(str(image))
+            save_raw_verdict(self.script, self.script.scenes[number - 1], str(raw), digest, verdict, '검토 메모')
+            raw_paths[number - 1] = str(raw), digest
+        self.service.review_clip_path.side_effect = lambda script, index: raw_paths[index]
+        state = AppState(script=self.script, mode='video', manual_video_mode=True, manual_script_id=workspace)
+        state.final_video_path = str(self.root / 'prior-result.mp4')
+        with self.client, ui.column() as root, patch.object(AppState, 'get_or_create_service', return_value=self.service), \
+                patch.object(generation_tab, 'safe_notify') as notify:
+            generation_tab.render_manual_panel(state, self.exporter, ui.button(), root)
+            button = next(e for e in root.descendants() if getattr(e, 'text', '') == '빈 장면에 승인 원본 연결')
+            handler = next(e.handler for e in button._event_listeners.values() if e.type == 'click')
+            before = asyncio.all_tasks()
+            handler(None)
+            await asyncio.sleep(0)
+            await asyncio.gather(*(asyncio.all_tasks() - before))
+        notify.assert_called_once_with('빈 장면 1개에 승인 원본을 연결했습니다.', type='positive')
+        self.assertEqual(override.read_bytes(), self.video + b'local override')
+        self.assertEqual(self.exporter.get_clip_path(workspace, 2).read_bytes(), self.video + b'raw 2')
+        self.assertFalse(self.exporter.get_clip_path(workspace, 3).exists())
+        self.assertEqual(Path(raw_paths[1][0]).read_bytes(), self.video + b'raw 2')
+        self.assertIsNone(state.final_video_path)
+        reopened = AppState(script=self.script, mode='video', manual_video_mode=True)
+        reopened.restore_manual_workspace(workspace)
+        self.assertEqual(reopened.manual_script_id, workspace)
+
+    async def test_bulk_copy_never_replaces_a_scene_filled_during_preview(self):
+        frame, _ = self.approve_image('frame.png', 'blue')
+        raw = settings.clips_dir / 'approved' / 'clip.mp4'
+        raw.parent.mkdir()
+        raw.write_bytes(self.video)
+        frame_digest = inspect_frame(str(frame))
+        save_raw_verdict(self.script, self.script.scenes[0], str(raw), frame_digest, 'approved', '검토 메모')
+        self.service.review_clip_path.side_effect = None
+        self.service.review_clip_path.return_value = str(raw), frame_digest
+        save = self.exporter.save_uploaded_clip
+
+        def concurrent_save(content, workspace, number, *, replace_existing):
+            save(self.video + b'newer local override', workspace, number)
+            return save(content, workspace, number, replace_existing=replace_existing)
+
+        with patch.object(self.exporter, 'save_uploaded_clip', side_effect=concurrent_save):
+            filled, failures = fill_missing_approved_clips(self.script, self.current, self.service, self.exporter)
+        self.assertEqual((filled, failures), ([], {}))
+        self.assertEqual(self.exporter.get_clip_path(self.current, 1).read_bytes(), self.video + b'newer local override')

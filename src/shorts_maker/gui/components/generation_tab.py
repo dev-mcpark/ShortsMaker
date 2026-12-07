@@ -10,6 +10,7 @@ from shorts_maker.gui.components.common.media_preview import media_sources
 from shorts_maker.gui.components.narration_panel import render_narration_panel
 from shorts_maker.gui.components.image_picker import open_image_picker
 from shorts_maker.gui.components.existing_scene_picker import open_existing_scene_picker
+from shorts_maker.services.existing_scene_clips import fill_missing_approved_clips
 from shorts_maker.services.first_frame_candidates import retained_candidate
 from shorts_maker.services.production_service import ProductionPhase
 from shorts_maker.services.raw_review import load_raw_verdict, raw_review_status, save_raw_verdict
@@ -552,6 +553,57 @@ def render_manual_panel(state: 'AppState', exporter: VeoPromptExporter,
     else:
         start_edit_btn.disable()
 
+    script = state.script
+    expected_script_text = script.model_dump_json()
+    mode = state.mode
+    workspace = state.manual_script_id
+    execution = state.execution_key()
+
+    async def fill_approved():
+        if (import_status.is_deleted or state.is_busy or not state.manual_video_mode
+                or state.script is not script or script.model_dump_json() != expected_script_text or state.mode != mode
+                or state.manual_script_id != workspace
+                or state.execution_key() != execution or state.has_unapplied_script_draft()):
+            safe_notify('대본과 영상 연결 작업이 변경됐습니다. 현재 화면에서 다시 확인하세요.', type='warning')
+            return
+        filled, errors, cancelled = [], {}, False
+        try:
+            service = state.get_or_create_service()
+            state.media_import_in_progress = True
+            job = asyncio.create_task(asyncio.to_thread(fill_missing_approved_clips, script, workspace, service, exporter))
+            while not job.done():
+                try:
+                    await asyncio.shield(job)
+                except asyncio.CancelledError:
+                    cancelled = True
+                except (OSError, ValueError, RuntimeError):
+                    break
+            filled, errors = job.result()
+        except (OSError, ValueError, RuntimeError) as error:
+            safe_notify(f'승인된 원본 연결을 중단했습니다. {error}', type='warning')
+            return
+        finally:
+            state.media_import_in_progress = False
+            if filled:
+                state.invalidate_video_result()
+
+        if cancelled:
+            raise asyncio.CancelledError
+        if filled or errors:
+            status = state.manual_clip_errors.copy()
+            for number in filled:
+                status.pop(f'{workspace}:{number}', None)
+            status.update({f'{workspace}:{number}': error for number, error in errors.items()})
+            state.manual_clip_errors = status
+            if not import_status.is_deleted:
+                render_manual_panel(state, exporter, start_edit_btn, scene_cards_container)
+        if errors:
+            safe_notify(f'{len(filled)}장면 연결 완료 · {len(errors)}장면의 오류를 확인하세요.', type='warning')
+        elif filled:
+            safe_notify(f'빈 장면 {len(filled)}개에 승인 원본을 연결했습니다.', type='positive')
+        else:
+            safe_notify('빈 장면에 연결할 승인 원본이 없습니다.', type='info')
+
     with scene_cards_container:
         import_status = ui.label('선택한 영상을 확인·저장하는 중입니다. 완료 전에는 기존 클립을 사용합니다.').classes(
             'col-span-full text-sm text-amber-200').bind_visibility_from(state, 'media_import_in_progress')
@@ -605,6 +657,11 @@ def render_manual_panel(state: 'AppState', exporter: VeoPromptExporter,
                     ui.label('기존 장면 영상 찾기에서 보유 영상이나 승인한 첫 프레임을 선택하세요. 모든 장면을 연결하면 내레이션·음악·자막을 편집할 수 있습니다.').classes('text-xs text-slate-300 leading-relaxed')
 
                 with ui.column().classes('justify-center gap-2 w-full sm:w-auto sm:min-w-[240px] sm:border-l border-slate-800 sm:pl-4'):
+                    if ready_count < total and state.mode in {'video', 'hybrid'}:
+                        ui.button('빈 장면에 승인 원본 연결', on_click=fill_approved).props('outline color=teal').classes(
+                            'w-full min-h-[44px]').bind_enabled_from(state, 'is_busy',
+                                lambda busy: not busy and not state.has_unapplied_script_draft())
+
                     def copy_all_json():
                         json_str = exporter.export_json(state.script, state.manual_script_id)
                         ui.run_javascript(f'navigator.clipboard.writeText({json.dumps(json_str)})')

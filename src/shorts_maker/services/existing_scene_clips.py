@@ -2,6 +2,7 @@
 
 import hashlib
 import math
+import os
 import subprocess
 from io import BytesIO
 from pathlib import Path
@@ -175,3 +176,31 @@ class ExistingSceneClips:
             if candidate['workspace'] is None:
                 retain_rendered_segment(self.script, self.scene, path, identity['sha256'], content, segment)
         return content
+
+
+def fill_missing_approved_clips(script, workspace: str, service, exporter: VeoPromptExporter) -> tuple[list[int], dict[int, str]]:
+    """Copy verified native clips only into empty slots of the existing manual workspace."""
+    exporter.validate_workspace(script, workspace)
+    filled, failures = [], {}
+    for scene in script.scenes:
+        number = scene.scene_number
+        try:
+            if os.path.lexists(exporter.get_clip_path(workspace, number)):
+                continue
+            reader = ExistingSceneClips(script, number, service, workspace)
+            try:
+                key = reader._key(reader._native())
+            except ValueError:
+                continue  # No currently approved native original for this scene.
+            candidate = {'workspace': None}
+            _, identity, _ = reader.preview(key, candidate)
+            content = reader.read(key, candidate, identity)
+            exporter.validate_workspace(script, workspace)
+            exporter.save_uploaded_clip(content, workspace, number, replace_existing=False)
+        except FileExistsError:
+            continue  # Another import filled the slot during verification.
+        except (OSError, ValueError, RuntimeError) as error:
+            failures[number] = str(error)
+        else:
+            filled.append(number)
+    return filled, failures

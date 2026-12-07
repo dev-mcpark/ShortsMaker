@@ -1368,6 +1368,10 @@ A published episode with a pending adoption decision can still inform topic choi
 
 2026-12-07 clarification. For duplicate records of one upload, compare the verified reporting window and measured values independently of the editorial verdict and export date. Prefer the production report beside the recorded MP4 for its saved verdict and retain the latest confirmed observation date when the measurements agree. Conflicting measurements remain excluded until reconciled.
 
+## 2026-12-07 — Keep manual overrides when reconnecting approved native shots
+
+An explicit Studio action fills only empty manual scene slots from the current script's approved native Veo clips. Reuse the existing read, byte and verdict checks, and publish each copy without replacing another import. The workspace continues to own exact scene paths and restore, and the user can preserve individually selected replacements while assembling the remaining shots without generation. Editing and whole-cut review retain their separate prerequisites.
+
 ## 2026-12-07 — Retain episode identity on new reservation rows
 
 Write the existing scoped worker's episode ID with each new provider reservation. Keep old rows untagged and show them as reconciliation candidates alongside matching and other-episode rows. Export the read-only request snapshot for comparison with the provider's usage report. Continue charging the budget guard conservatively for all rows after the baseline. A matching local ID does not prove billed usage, and no balance is released by exporting the evidence.

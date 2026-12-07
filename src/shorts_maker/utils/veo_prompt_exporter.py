@@ -128,7 +128,7 @@ class VeoPromptExporter:
         )
 
     def save_uploaded_clip(
-        self, file_content: bytes, script_id: str, scene_number: int
+        self, file_content: bytes, script_id: str, scene_number: int, *, replace_existing: bool = True,
     ) -> Path:
         """
         업로드된 파일 내용을 지정 경로에 저장.
@@ -144,7 +144,10 @@ class VeoPromptExporter:
             temp_path.write_bytes(file_content)
             if not is_playable_video(temp_path):
                 raise ValueError('업로드한 파일을 영상으로 재생할 수 없습니다. 기존 장면 파일은 유지됩니다.')
-            os.replace(temp_path, clip_path)
+            if replace_existing:
+                os.replace(temp_path, clip_path)
+            else:
+                os.link(temp_path, clip_path)
         finally:
             temp_path.unlink(missing_ok=True)
         logger.info(f"✅ 씬 {scene_number} 클립 저장: {clip_path}")
