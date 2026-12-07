@@ -142,11 +142,11 @@ def _verified_outcomes(reports: dict, reviews: dict) -> dict:
         if views is None or engaged is None or duration is None:
             continue
         youtube_id = report["youtube_id"]
-        observation = {
+        observed_day = window.pop("outcome_observed_date_pt")
+        measurement = {
             "youtube_id": youtube_id,
             "title": report.get("title"),
             "source_url": report.get("source_url"),
-            "editorial_verdict": row["accepted"].strip().lower() or None,
             "views": int(views),
             "engaged_views": int(engaged),
             "average_view_duration_seconds": duration,
@@ -154,22 +154,28 @@ def _verified_outcomes(reports: dict, reviews: dict) -> dict:
         }
         comparison_identity = (report["script_key"], report.get("production_mode"),
                                report.get("paired_comparison_eligible", True))
-        by_video[youtube_id][path] = observation, _number(row, "revenue_usd_7d"), comparison_identity
+        result = (measurement, _number(row, "revenue_usd_7d"), comparison_identity)
+        by_video[youtube_id][path] = result, observed_day
 
     outcomes = {}
     for evidence in by_video.values():
-        first = next(iter(evidence.values()))
-        if any(candidate != first for candidate in evidence.values()):
+        result, _ = next(iter(evidence.values()))
+        if any(candidate != result for candidate, _ in evidence.values()):
             continue
         # Prefer the sidecar beside the recorded MP4 when a backup also has a CSV row.
         path = next(iter(evidence))
         for candidate in evidence:
             video_path = reports[candidate].get("video_path")
             if (isinstance(video_path, str) and Path(video_path).suffix.lower() == ".mp4"
-                    and str(Path(video_path).with_suffix(".production.json")) == candidate):
+                    and str(Path(video_path).with_suffix(".production.json").resolve()) == candidate):
                 path = candidate
                 break
-        observation, revenue, _ = first
+        measurement, revenue, _ = result
+        observation = {
+            **measurement,
+            "editorial_verdict": reviews[path]["accepted"].strip().lower() or None,
+            "outcome_observed_date_pt": max(observed_day for _, observed_day in evidence.values()),
+        }
         outcomes[path] = observation, revenue
     return outcomes
 

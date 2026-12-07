@@ -61,25 +61,40 @@ class ScorecardTests(unittest.TestCase):
             reviews = root / 'reviews.csv'
             report = {'schema_version': 1, 'script_key': 'duplicate', 'youtube_id': 'same_video',
                       'quality_passed': True, 'production_mode': 'video'}
-            original = root / 'original.mp4'
-            report['video_path'] = str(original)
+            media, alias = root / 'media', root / 'media-alias'
+            media.mkdir()
+            alias.symlink_to(media, target_is_directory=True)
+            original = media / 'original.mp4'
+            report['video_path'] = str(alias / original.name)
             paths = [original.with_suffix('.production.json'), root / 'backup.production.json']
             for path in paths:
                 path.write_text(json.dumps(report))
 
-            def results(second_views):
+            def results(second_views, *, original_verdict='yes', backup_verdict='yes', backup_day='2025-11-06'):
                 with reviews.open('w', newline='') as file:
                     writer = csv.DictWriter(file, fieldnames=FIELDS)
                     writer.writeheader()
-                    for path, views in zip(paths, ('120', second_views)):
-                        writer.writerow({'report_path': str(path), 'accepted': 'yes', 'public_release_confirmed': 'yes',
+                    for path, views, verdict, day in zip(paths, ('120', second_views),
+                            (original_verdict, backup_verdict), ('2025-11-06', backup_day)):
+                        writer.writerow({'report_path': str(path), 'accepted': verdict, 'public_release_confirmed': 'yes',
                                          'views_7d': views, 'engaged_views_7d': '90',
-                                         'average_view_duration_seconds_7d': '25', **verified_week('same_video')})
+                                         'average_view_duration_seconds_7d': '25', **verified_week('same_video'),
+                                         'outcome_observed_date_pt': day})
                 return summarize(root, reviews)
 
             same = results('120')
             self.assertEqual(len(same['published_cuts_7d']), 1)
             self.assertEqual(same['editorial_outcomes_7d']['views'], 120)
+            newer = results('120', backup_verdict='', backup_day='2025-11-08')
+            cut, = newer['published_cuts_7d']
+            self.assertEqual(cut['editorial_verdict'], 'yes')
+            self.assertEqual(cut['outcome_observed_date_pt'], '2025-11-08')
+            self.assertEqual(newer['editorial_outcomes_7d']['views'], 120)
+
+            waiting = results('120', original_verdict='', backup_day='2025-11-07')
+            cut, = waiting['published_cuts_7d']
+            self.assertIsNone(cut['editorial_verdict'])
+            self.assertIsNone(waiting['editorial_outcomes_7d'])
             conflicting = results('150')
             self.assertEqual(conflicting['published_cuts_7d'], [])
             self.assertIsNone(conflicting['editorial_outcomes_7d'])
