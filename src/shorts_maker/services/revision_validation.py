@@ -116,17 +116,25 @@ def _validate_candidate(script, excerpt):
         raise ValueError('수정본에 검토한 곡이나 무음 설정을 먼저 저장하세요.')
 
 
-def _quote(script, excerpt, record):
+def _quote(script, excerpt):
     _validate_candidate(script, excerpt)
     existing = read_script_reviews(script)
     if existing['records'] or existing['unreadable']:
         raise ValueError('동일한 수정본의 검증 기록을 먼저 대조하세요.')
     messages = ScriptValidator.review_messages(script, excerpt)
     price = chat_reservation_usd(PRIMARY_CHAT_MODEL, messages, ScriptValidator.MAX_COMPLETION_TOKENS)
+    return hashlib.sha256(json.dumps(messages, ensure_ascii=False).encode()).hexdigest(), price
+
+
+def _budget_room(record):
     env, room = episode_environment(record)
-    if price > Decimal(str(min(room['openai_remaining_usd'], budget_status()['remaining_usd']))):
+    remaining = min(room['openai_remaining_usd'], budget_status()['remaining_usd'])
+    return env, Decimal(str(remaining))
+
+
+def _require_budget(price, remaining):
+    if price > remaining:
         raise ValueError('검증 예약액을 감당할 회차 또는 월 잔액이 필요합니다.')
-    return hashlib.sha256(json.dumps(messages, ensure_ascii=False).encode()).hexdigest(), price, env
 
 
 def _validation_slot(schedule, record):
@@ -185,18 +193,20 @@ def preview_recovery(manager, expected, script):
         raise ValueError('원래 회차와 같은 출처의 수정 대본을 확인하세요.')
     if previous and script_draft_key(script) == script_draft_key(previous[2]):
         raise ValueError('같은 출처의 수정된 대본을 먼저 확인하세요.')
+    _, remaining = _budget_room(record)
     replacement = {}
     if os.path.lexists(path):
         saved, digest = _bound_request(schedule, record, path, previous)
         saved_script, excerpt = _request_candidate(saved, record)
-        saved_messages_sha256, saved_amount, _ = _quote(saved_script, excerpt, record)
-        if not _quote_changed(saved, saved_messages_sha256, saved_amount):
+        saved_messages_sha256, saved_amount = _quote(saved_script, excerpt)
+        if not _quote_changed(saved, saved_messages_sha256, saved_amount) and saved_amount <= remaining:
             raise ValueError('기존 검증 요청 또는 이전 실행 결과를 먼저 확인하세요.')
         replacement['replaces_request_sha256'] = digest
     if replacement and saved_script == script and excerpt == original['source_excerpt']:
         messages_sha256, amount = saved_messages_sha256, saved_amount
     else:
-        messages_sha256, amount, _ = _quote(script, original['source_excerpt'], record)
+        messages_sha256, amount = _quote(script, original['source_excerpt'])
+    _require_budget(amount, remaining)
     return {'original': original['name'], 'original_sha256': original['sha256'], 'source_url': original['source_url'],
             'source_excerpt': original['source_excerpt'], 'episode_id': record['id'],
             'schedule_sha256': schedule_sha256(schedule), 'model': PRIMARY_CHAT_MODEL,
@@ -261,9 +271,11 @@ def preflight(manager, schedule_id, digest):
         raise ValueError('저장된 검증 요청·기존 실행 기록을 먼저 확인하세요.')
     request, saved_digest = _bound_request(schedule, record, path, previous, expected_digest=digest)
     script, excerpt = _request_candidate(request, record)
-    messages_sha256, price, env = _quote(script, excerpt, record)
+    messages_sha256, price = _quote(script, excerpt)
     if _quote_changed(request, messages_sha256, price):
         raise StaleRevisionQuote(script, saved_digest)
+    env, remaining = _budget_room(record)
+    _require_budget(price, remaining)
     return schedule, record, path, script, excerpt, env
 
 

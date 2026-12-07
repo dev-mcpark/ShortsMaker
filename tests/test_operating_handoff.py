@@ -256,6 +256,52 @@ class OperatingHandoffTests(unittest.TestCase):
             rv.prepare_recovery(self.manager, current, corrected, preview)
         self.assertEqual(before, [path.read_bytes() for path in protected])
 
+    def test_cheaper_revision_can_replace_an_unaffordable_unstarted_quote(self):
+        from shorts_maker.services import revision_validation as rv
+        from shorts_maker.services.audio_choices import load_audio_choices, save_audio_choices
+
+        current, base, _, corrected, _, evidence = self.stopped_revision_fixture()
+        shorter = corrected.model_copy(update={'title': '짧은 수정본'})
+        save_audio_choices(shorter, load_audio_choices(corrected))
+        request = base.with_suffix('.revision-request-02.json')
+        protected = [self.manager.filename, google_budget._database_path(), openai_budget._database_path(), *evidence]
+        before = [path.read_bytes() for path in protected]
+
+        with patch.object(rv, 'chat_reservation_usd', return_value=Decimal('0.08')):
+            rv.prepare_recovery(self.manager, current, corrected, rv.preview_recovery(self.manager, current, corrected))
+            old_digest = rv.prepared_revision(self.manager, current)[0]
+        old_bytes = request.read_bytes()
+
+        def new_quote(model, messages, tokens):
+            return Decimal('0.03') if any(shorter.title in message['content'] for message in messages) else old_price
+
+        with patch.object(rv, 'chat_reservation_usd', side_effect=new_quote), patch.object(
+                rv, 'budget_status', return_value={'remaining_usd': 0.06}), patch('subprocess.run') as child:
+            old_price = Decimal('0.09')
+            stale_preview = rv.preview_recovery(self.manager, current, shorter)
+            old_price = Decimal('0.08')
+            preview = rv.preview_recovery(self.manager, current, shorter)
+            self.assertEqual(preview, stale_preview)
+            self.assertEqual(preview['replaces_request_sha256'], old_digest)
+            self.assertEqual(preview['reservation_estimate_usd'], '0.03')
+            with patch.object(rv, 'episode_environment', return_value=({}, {'openai_remaining_usd': 0.02})):
+                with self.assertRaisesRegex(ValueError, '회차 또는 월 잔액'):
+                    rv.prepare_recovery(self.manager, current, shorter, preview)
+            self.assertEqual(request.read_bytes(), old_bytes)
+
+            rv.prepare_recovery(self.manager, current, shorter, preview)
+            new_digest, prepared, amount = rv.prepared_revision(self.manager, current)
+            self.assertEqual((prepared, amount), (shorter, '0.03'))
+            self.assertNotEqual(new_digest, old_digest)
+            with self.assertRaisesRegex(ValueError, '요청이 변경되었습니다'):
+                rv.preflight(self.manager, current['id'], old_digest)
+            child.assert_not_called()
+
+        archive = request.with_name(f'{request.stem}.unstarted.{old_digest}.json')
+        self.assertEqual(archive.read_bytes(), old_bytes)
+        self.assertEqual(rv.started_revision_count(current['last_episode_id']), 1)
+        self.assertEqual(before, [path.read_bytes() for path in protected])
+
     def test_rejected_second_revision_exhausts_limit_and_preserves_owner_reassessment(self):
         from shorts_maker.services import revision_validation as rv
         from shorts_maker.services.audio_choices import load_audio_choices, save_audio_choices

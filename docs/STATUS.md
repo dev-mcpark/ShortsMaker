@@ -1,6 +1,6 @@
 # Current status
 
-Updated: 2026-12-06. This file owns the active milestone and known limits. Code and tests remain the final evidence.
+Updated: 2026-12-07. This file owns the active milestone and known limits. Code and tests remain the final evidence.
 
 ## Goal and milestones
 
@@ -44,6 +44,8 @@ The November 18 slot produced the Namdaemun review copy, which the owner publish
 | 5. Sustainable publishing and iterative development | First scheduled copy needs improvement after owner review; chat-model comparison/access and billed allocation open; no accepted recurring series | Meet the initial product and operational acceptance above: a usable deployed app and three consecutive accepted private-upload cycles within approved budgets, with evidence-based improvements, verification, and shared handoff after each cycle. Code repairs are allowed and tracked. Continue recurring operations after setup validation. |
 
 ## Current evidence and limits
+
+- **2026-12-07 let a funded draft replace an unaffordable unstarted revision request.** The earlier preview stopped while repricing the saved draft, even when the selected same-source draft fit. Local regression covers a stale expensive price and an unchanged price after the balance shrinks. The explicit replacement archives the prior bytes, checks the selected quote again at save and execution, and retains existing attempt, verdict and budget records. All 869 offline tests passed. Studio returned HTTP 200 and the independent queue was running. The December 2 private copy and paused cadence matched the retained records. The change is on the improvement branch. No new provider request, upload or runtime restart ran.
 
 - **2026-12-06 preserve attachment after a confirmed private upload.** The December 6 review reproduced a first-attachment failure when a core Veo original changed after submission while the uploaded MP4 and YouTube ID remained the same. The scoped upload now saves its verified Veo review with the returned ID. A local regression drives the Studio review save, scoped service and mocked uploader, then attaches the successfully recorded video after changing a raw asset. The test blocks changed originals before submission and changed upload identities before attachment, and checks the fallback for older reports without a saved review. All 868 offline tests passed. This branch change has not been deployed. Operating Studio returned HTTP 200 and the queue was running. The December 2 attachment, paused cadence and local reservation state were read back. No new provider request or upload ran.
 

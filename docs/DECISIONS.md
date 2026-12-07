@@ -1366,6 +1366,10 @@ The owner found the Seoul Station topic weak even before considering the edit. I
 
 A published episode with a pending adoption decision can still inform topic choice. List confirmed releases with completed reporting-week data per cut in the private scorecard. Preserve the accepted-video and billed-cost cohorts. Use reach, the initial viewing decision and the rest of the viewing session as separate observations. Keep one tested change in the next brief, and promote a pattern into the standing selection criteria after it repeats across comparable releases. Store measured figures privately and pass editorial observations to the existing planner as applicable.
 
+## 2026-12-07 — Replace an unaffordable unstarted revision quote explicitly
+
+Price the active unstarted request for comparison, and apply the current balance to the replacement that would be sent. The same-source revision can replace an unstarted request whose current quote no longer fits even when the price itself stayed the same. The existing confirmation archives the prior request under its exact digest. Preserve source and review binding, one-use attempt markers, the monthly and episode gates at execution, and the normal check for a current affordable request.
+
 ## 2026-12-06 — Keep the review evidence of an uploaded cut
 
 Verify the approved Veo opening and answer while preparing to submit a new private upload. Save the verified source, script and MP4 identity, scene evidence and review notes with the returned private YouTube ID in the same atomic production report write. First attachment checks that saved identity and the finished bytes. The editor can change a scene workspace after delivery without blocking attachment of an already uploaded cut. Legacy uploads without the saved review still use their original live-evidence check. Unresolved operation and upload claims still block attachment until verified.
