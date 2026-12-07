@@ -807,12 +807,12 @@ class OperatorPanelTests(IsolatedAsyncioTestCase):
         self.saved_upload(video_sha256=current_hash)
         self.assertEqual(recovered_review_copies(self.manager, self.schedule)[str(self.video)]['video_sha256'], current_hash)
 
-    def saved_edit(self):
+    def saved_edit(self, operation='edit'):
         report = json.loads(self.report.read_text())
         for key in ('youtube_id', 'youtube_upload_request', 'uploaded_at_utc'):
             report.pop(key)
         self.report.write_text(json.dumps(report))
-        return self.saved_upload(operation='edit', id_in_receipt=None)
+        return self.saved_upload(operation=operation, id_in_receipt=None)
 
     async def test_edit_lookup_excludes_upload_evidence_pending_files_and_changed_bytes(self):
         from shorts_maker.services.episode_review_recovery import recovered_episode_edits
@@ -1220,6 +1220,76 @@ class OperatorPanelTests(IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             archive_reaped_upload(self.manager, self.schedule, proof)
         self.assertEqual(pending.read_bytes(), before)
+
+    async def test_exited_local_edit_is_reopened_from_the_episode_after_explicit_recovery(self):
+        self.state = AppState()
+        result, audit = self.saved_edit('local_edit')
+        exited = await asyncio.create_subprocess_exec(sys.executable, '-c', 'pass')
+        self.assertEqual(await exited.wait(), 0)
+        base = episode_path(self.episode['id'])
+        pending = base.with_suffix('.operation.pending.json')
+        pending.write_text(json.dumps({**json.loads(audit.read_text()), 'studio_parent_pid': exited.pid,
+                                       'operation_kind': 'local_edit'}))
+        audit.unlink()
+        pending_bytes = pending.read_bytes()
+        protected = [self.manager.filename, base, self.video, self.report, result,
+                     google_budget._database_path(), openai_budget._database_path()]
+        before = [path.read_bytes() for path in protected]
+        root, refresh = self.render()
+        with self.client, patch('subprocess.run') as process:
+            await refresh()
+            await asyncio.sleep(0)
+            self.assertNotIn('완료된 업로드 기록 대조', self.text(root))
+            await self.click_and_wait('완료된 편집 기록 대조', 'preview')
+            self.click('닫기')
+            self.assertEqual(pending.read_bytes(), pending_bytes)
+            await self.click_and_wait('완료된 편집 기록 대조', 'preview')
+            await self.click_and_wait('이 실행 기록 보관', 'archive')
+            await self.click_and_wait('이 회차의 편집한 완성본 찾기', 'find_copies')
+            chooser = next(e for e in self.client.elements.values() if e._props.get('label') == '편집한 완성본')
+            chooser.value = str(self.video)
+            await self.click_and_wait('선택한 완성본 열기', 'attach')
+            process.assert_not_called()
+        self.assertFalse(pending.exists())
+        archived, = base.parent.glob(f'{base.stem}.operation.*.json')
+        self.assertEqual(archived.read_bytes(), pending_bytes)
+        self.assertEqual([path.read_bytes() for path in protected], before)
+        self.assertEqual(self.state.final_video_path, str(self.video))
+        self.assertEqual(self.state.operating_scope['episode_id'], self.episode['id'])
+        self.attached.assert_not_called()
+
+    async def test_interrupted_edit_retains_lock_without_exact_completed_proof(self):
+        from shorts_maker.services.episode_review_recovery import archive_reaped_edit, preview_reaped_edit
+
+        result, audit = self.saved_edit()
+        exited = await asyncio.create_subprocess_exec(sys.executable, '-c', 'pass')
+        self.assertEqual(await exited.wait(), 0)
+        record = {**json.loads(audit.read_text()), 'studio_parent_pid': exited.pid}
+        base = episode_path(self.episode['id'])
+        pending = base.with_suffix('.operation.pending.json')
+        audit.unlink()
+        for changes, message in (
+                ({'returncode': None}, '정상 종료한'),
+                ({'studio_parent_pid': os.getpid()}, '프로세스가 종료'),
+                ({'command_sha256': '0' * 64}, '편집 요청·결과·완성본')):
+            pending.write_text(json.dumps({**record, **changes}))
+            before = pending.read_bytes()
+            with self.assertRaisesRegex(ValueError, message):
+                preview_reaped_edit(self.manager, self.schedule)
+            self.assertEqual(pending.read_bytes(), before)
+        pending.write_text(json.dumps(record))
+        before = pending.read_bytes()
+        original_receipt = result.read_text()
+        result.write_text(json.dumps({**json.loads(original_receipt), 'cancelled': True}))
+        with self.assertRaisesRegex(ValueError, '편집 요청·결과·완성본'):
+            preview_reaped_edit(self.manager, self.schedule)
+        result.write_text(original_receipt)
+        proof = preview_reaped_edit(self.manager, self.schedule)
+        self.video.write_bytes(b'changed after the confirmation opened')
+        with self.assertRaisesRegex(ValueError, '편집 요청·결과·완성본'):
+            archive_reaped_edit(self.manager, self.schedule, proof)
+        self.assertEqual(pending.read_bytes(), before)
+        self.assertFalse(list(base.parent.glob(f'{base.stem}.operation.[0-9a-f]*.json')))
 
     async def test_unuploaded_selection_explains_next_step_in_the_episode_panel(self):
         self.saved_edit()

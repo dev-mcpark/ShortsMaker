@@ -437,9 +437,13 @@ def render_operator_panel(state, manager, schedule, on_attached, *, open_budget=
             ui.label('실행 결과 대조 필요 · 요청 기록을 확인하기 전 재실행·연결을 중단합니다.').classes('text-xs text-amber-200')
             if (schedule.get('review_operator') == 'agent' and schedule.get('last_result') == 'script_review_pending'
                     and not schedule.get('enabled') and not schedule.get('last_youtube_id') and not schedule.get('last_video_path')):
-                render_pending_result_recovery(
-                    state, manager, schedule, refresh, planning=data.get('operation_kind') == 'planning',
-                )
+                kind = data.get('operation_kind')
+                if kind is None:
+                    # Legacy Studio audits omitted the kind. Each check requires its own matching receipt.
+                    render_pending_result_recovery(state, manager, schedule, refresh, kind='edit')
+                    render_pending_result_recovery(state, manager, schedule, refresh, kind='upload')
+                elif kind in ('planning', 'edit', 'local_edit', 'upload'):
+                    render_pending_result_recovery(state, manager, schedule, refresh, kind=kind)
         elif stop:
             ui.label(stop[1]).classes('text-sm text-slate-300 break-words')
         if 'budget_error' in data:

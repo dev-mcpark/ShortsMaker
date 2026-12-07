@@ -119,15 +119,20 @@ def _reaped_operation_audit(path: Path, *, planning: bool = False) -> tuple[str,
     raise ValueError('작업을 실행한 프로세스가 종료됐는지 확인할 수 없습니다.')
 
 
-def preview_reaped_upload(manager, schedule) -> tuple[str, dict[str, str]]:
+def _preview_reaped_media(manager, schedule, recover, mismatch) -> tuple[str, dict[str, str]]:
     pending = episode_path(schedule.get('last_episode_id')).with_suffix('.operation.pending.json')
     digest, command = _reaped_operation_audit(pending)
-    matches = _recovered_uploads(manager, schedule, reaped_command=command)
+    matches = recover(manager, schedule, reaped_command=command)
     if len(matches) != 1:
-        raise ValueError('회차의 요청·업로드 결과·영상이 일치하지 않습니다. YouTube Studio에서 결과를 먼저 대조하세요.')
+        raise ValueError(mismatch)
     if _reaped_operation_audit(pending) != (digest, command):
         raise ValueError('회차 대기 기록이 조회 중 변경됐습니다.')
     return digest, next(iter(matches.values()))
+
+
+def preview_reaped_upload(manager, schedule) -> tuple[str, dict[str, str]]:
+    return _preview_reaped_media(manager, schedule, _recovered_uploads,
+        '회차의 요청·업로드 결과·영상이 일치하지 않습니다. YouTube Studio에서 결과를 먼저 대조하세요.')
 
 
 def _archive_reaped_operation(manager, schedule, expected, verify) -> None:
@@ -176,6 +181,10 @@ def archive_reaped_planning(manager, schedule, expected: tuple[str, dict[str, st
 
 def recovered_episode_edits(manager, expected_schedule: dict) -> dict[str, dict[str, str]]:
     """List quality-passed local edits awaiting review and upload in this episode."""
+    return _recovered_edits(manager, expected_schedule)
+
+
+def _recovered_edits(manager, expected_schedule, reaped_command=None):
     def verify_media(request, result):
         path = result.get('video_path')
         if not path or not result.get('ready_for_upload') or result.get('youtube_id'):
@@ -193,7 +202,17 @@ def recovered_episode_edits(manager, expected_schedule: dict) -> dict[str, dict[
             return None
         return {'video_path': report['video_path'], 'video_sha256': report['video_sha256']}
 
-    return _recovered_results(manager, expected_schedule, {'edit', 'local_edit'}, verify_media)
+    return _recovered_results(manager, expected_schedule, {'edit', 'local_edit'}, verify_media, reaped_command=reaped_command)
+
+
+def preview_reaped_edit(manager, schedule) -> tuple[str, dict[str, str]]:
+    return _preview_reaped_media(manager, schedule, _recovered_edits,
+        '회차의 편집 요청·결과·완성본이 일치하지 않습니다. 저장된 결과를 먼저 대조하세요.')
+
+
+def archive_reaped_edit(manager, schedule, expected: tuple[str, dict[str, str]]) -> None:
+    """Preserve the exited edit audit so Studio can reopen the exact saved cut."""
+    _archive_reaped_operation(manager, schedule, expected, preview_reaped_edit)
 
 
 def attach_recovered_review_copy(manager, schedule, expected: dict[str, str]):

@@ -7,8 +7,8 @@ from nicegui import ui
 
 from shorts_maker.gui.components.common.safe_ui import safe_notify
 from shorts_maker.services.episode_review_recovery import (
-    archive_reaped_planning, archive_reaped_upload, attach_recovered_review_copy,
-    preview_reaped_planning, preview_reaped_upload, recovered_episode_edits, recovered_review_copies,
+    archive_reaped_edit, archive_reaped_planning, archive_reaped_upload, attach_recovered_review_copy,
+    preview_reaped_edit, preview_reaped_planning, preview_reaped_upload, recovered_episode_edits, recovered_review_copies,
 )
 
 
@@ -122,11 +122,16 @@ def render_episode_review_recovery(state, manager, schedule, refresh, *, edit=Fa
             'min-h-[44px]').bind_enabled_from(state, 'is_busy', lambda busy: not busy and not working['value'])
 
 
-def render_pending_result_recovery(state, manager, schedule, refresh, *, planning=False):
-    preview_result = preview_reaped_planning if planning else preview_reaped_upload
-    archive_result = archive_reaped_planning if planning else archive_reaped_upload
-    stage = '기획' if planning else '업로드'
-    next_step = '검토할 각본을 다시 불러오세요.' if planning else '업로드한 검토본을 찾아 이 회차에 연결하세요.'
+def render_pending_result_recovery(state, manager, schedule, refresh, *, kind):
+    if kind == 'planning':
+        preview_result, archive_result = preview_reaped_planning, archive_reaped_planning
+        stage, next_step = '기획', '검토할 각본을 다시 불러오세요.'
+    elif kind in ('edit', 'local_edit'):
+        preview_result, archive_result = preview_reaped_edit, archive_reaped_edit
+        stage, next_step = '편집', '이 회차의 편집한 완성본을 찾아 다시 여세요.'
+    else:
+        preview_result, archive_result = preview_reaped_upload, archive_reaped_upload
+        stage, next_step = '업로드', '업로드한 검토본을 찾아 이 회차에 연결하세요.'
     working = {'value': False}
     current_dialog = None
     with ui.column().classes('w-full gap-1') as panel:
@@ -155,12 +160,13 @@ def render_pending_result_recovery(state, manager, schedule, refresh, *, plannin
             with ui.dialog().props('persistent') as dialog, ui.card().classes('w-full max-w-xl'):
                 info = proof[1]
                 ui.label(f'완료된 {stage} 기록 복구').classes('text-lg font-bold')
-                if planning:
+                if kind == 'planning':
                     ui.label(info['title']).classes('text-sm break-words')
                     ui.label(info['source_url']).classes('text-xs break-all')
                 else:
                     ui.label(Path(info['video_path']).name).classes('text-sm break-all')
-                    ui.link(f'YouTube {info["youtube_id"]}', f'https://www.youtube.com/shorts/{info["youtube_id"]}', new_tab=True)
+                    if kind == 'upload':
+                        ui.link(f'YouTube {info["youtube_id"]}', f'https://www.youtube.com/shorts/{info["youtube_id"]}', new_tab=True)
                 ui.label(f'대기 기록을 실행 이력에 보관합니다. 이후 {next_step}').classes('text-sm')
                 error_label = ui.label().props('role=alert').classes('text-sm text-amber-200 break-words')
 

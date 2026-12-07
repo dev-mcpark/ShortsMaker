@@ -57,6 +57,7 @@ def run_scoped(manager, schedule_id, command, *, planning=False, expected_schedu
         else:
             schedule, record = active_episode(manager, schedule_id)
         generation_free_operation = None
+        operation_kind = 'planning' if planning else None
         if studio_request is not None:
             from shorts_maker.services.studio_episode_action import read_request, worker_command
             request = read_request(studio_request, request_sha256)
@@ -72,6 +73,7 @@ def run_scoped(manager, schedule_id, command, *, planning=False, expected_schedu
                 raise ValueError('이미 실행 결과가 있는 요청입니다. 다시 제출하지 않습니다.')
             if request.operation in {'local_edit', 'upload'}:
                 generation_free_operation = request.operation
+            operation_kind = request.operation
         if schedule.get('last_youtube_id'):
             raise ValueError('비공개 완성본이 연결된 회차는 제작을 다시 실행할 수 없습니다. 완성본을 검토하세요.')
         if schedule.get('last_result') == 'script_review_pending':
@@ -83,8 +85,8 @@ def run_scoped(manager, schedule_id, command, *, planning=False, expected_schedu
             env, status = episode_environment(record)
         path = episode_path(record['id']).with_suffix('.operation.pending.json')
         audit = {'command_sha256': hashlib.sha256(json.dumps(command).encode()).hexdigest(), 'status': status}
-        if planning:
-            audit['operation_kind'] = 'planning'
+        if operation_kind:
+            audit['operation_kind'] = operation_kind
         if planning or studio_request is not None:
             audit['studio_parent_pid'] = os.getpid()
         with path.open('x') as file:

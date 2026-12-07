@@ -80,8 +80,9 @@ def operator_status(schedule: dict) -> dict:
             if result['operation_pending_unverified']:
                 try:
                     _, operation = read_episode_object(pending)
-                    if operation.get('operation_kind') == 'planning':
-                        result['operation_kind'] = 'planning'
+                    kind = operation.get('operation_kind')
+                    if kind in ('planning', 'edit', 'local_edit', 'upload', 'frame', 'raw', 'narration'):
+                        result['operation_kind'] = kind
                 except (OSError, ValueError):
                     pass  # Keep the pending state even when its operation type cannot be read.
             script = path.with_suffix('.script.json')

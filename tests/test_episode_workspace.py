@@ -548,6 +548,9 @@ httpx.HTTPTransport.handle_request = httpx.AsyncHTTPTransport.handle_async_reque
         self.assertEqual(result.estimated_visual_cost_usd, 0)
         self.assertEqual(result.reused_scenes, 1)
         self.assertFalse(self.pending.exists())
+        record = episode_path(self.record['id'])
+        audit, = record.parent.glob(f'{record.stem}.operation.*.json')
+        self.assertEqual(json.loads(audit.read_text())['operation_kind'], 'local_edit')
         self.assertEqual([path.read_bytes() for path in protected], before)
         from shorts_maker.services.episode_review_recovery import recovered_episode_edits
         self.assertIn(result.video_path, recovered_episode_edits(self.manager, self.schedule))
