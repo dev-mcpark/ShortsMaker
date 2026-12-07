@@ -11,6 +11,7 @@ from decimal import Decimal, ROUND_CEILING
 
 from shorts_maker.services.budget_calendar import OPENAI_BUDGET_TIMEZONE
 from shorts_maker.services.monthly_opening import MonthOpeningRequired, save_month_opening, saved_month_opening
+from shorts_maker.services.reservation_scope import reservation_episode_id
 from shorts_maker.utils.config import settings
 from shorts_maker.services.openai_models import require_model_active
 
@@ -27,7 +28,7 @@ _CHAT_PRICES = {
 _SPEECH_PRICES = {"tts-1": Decimal("15.00")}
 _SCHEMA = """CREATE TABLE IF NOT EXISTS requests (
     id TEXT PRIMARY KEY, period TEXT NOT NULL, model TEXT NOT NULL,
-    reserved_micro_usd INTEGER NOT NULL, created_utc TEXT NOT NULL, source_url TEXT
+    reserved_micro_usd INTEGER NOT NULL, created_utc TEXT NOT NULL, source_url TEXT, episode_id TEXT
 )"""
 
 
@@ -131,12 +132,14 @@ def _reserve(model: str, amount: Decimal, source_url: str | None = None) -> str 
                     f"${(opening + used + reserve) / 1_000_000:.6f}이 "
                     f"프로그램 상한 ${ceiling / 1_000_000:.6f}을 초과합니다."
                 )
-            if "source_url" not in {column[1] for column in db.execute("PRAGMA table_info(requests)")}:
+            columns = {column[1] for column in db.execute("PRAGMA table_info(requests)")}
+            if "source_url" not in columns:
                 db.execute("ALTER TABLE requests ADD COLUMN source_url TEXT")
+            episode_id = reservation_episode_id(db, columns)
             db.execute(
-                "INSERT INTO requests (id, period, model, reserved_micro_usd, created_utc, source_url) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (request_id, period, model, reserve, datetime.now(timezone.utc).isoformat(), source_url),
+                "INSERT INTO requests (id, period, model, reserved_micro_usd, created_utc, source_url, episode_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (request_id, period, model, reserve, datetime.now(timezone.utc).isoformat(), source_url, episode_id),
             )
             # Check again while a month change still rolls back the uncommitted reservation.
             if _configured_period() != period:

@@ -1,5 +1,7 @@
 """Episode ceilings for normal provider clients in an isolated operator process."""
 
+import csv
+import io
 import json
 import os
 import re
@@ -92,26 +94,30 @@ def _after_baseline(record: dict, provider: str, rows: dict) -> dict:
     return {key: value for key, value in rows.items() if key not in baseline}
 
 
-def episode_reservation_breakdown(manager, expected_schedule: dict) -> dict[str, list[dict]]:
-    """Group the conservative reservation delta without relying on the current provider month."""
+def episode_reservation_snapshot(manager, expected_schedule: dict) -> dict:
+    """Read the conservative delta, with reported scope kept separate from the cap calculation."""
     schedule_id = expected_schedule['id']
     if manager.get_schedule(schedule_id) != expected_schedule or expected_schedule.get('review_operator') != 'agent':
         raise ValueError('현재 회차가 바뀌었습니다. 예약 화면을 다시 확인하세요.')
     record = load_episode(expected_schedule.get('last_episode_id'), expected_schedule)
-    result = {}
+    summary, requests = {}, []
     for provider, service, amount_column, status_column, zone in (
         ('google', google_budget, 'reserved_krw', 'status', GOOGLE_BUDGET_TIMEZONE),
         ('openai', openai_budget, 'reserved_micro_usd', 'NULL', OPENAI_BUDGET_TIMEZONE),
     ):
         path = service._database_path().resolve().as_uri()
         with closing(sqlite3.connect(path + '?mode=ro', uri=True)) as db:
+            columns = {column[1] for column in db.execute('PRAGMA table_info(requests)')}
+            episode_column = 'episode_id' if 'episode_id' in columns else 'NULL'
+            source_column = 'source_url' if 'source_url' in columns else 'NULL'
             records = {
-                key: (period, model, status, amount, created)
-                for key, period, model, status, amount, created in db.execute(
-                    f'SELECT id, period, model, {status_column}, {amount_column}, created_utc FROM requests')
+                row[0]: row[1:] for row in db.execute(
+                    f'SELECT id, period, model, {status_column}, {amount_column}, created_utc, '
+                    f'{episode_column}, {source_column} FROM requests ORDER BY created_utc, id')
             }
         grouped = defaultdict(lambda: {'requests': 0, 'reserved': 0})
-        for period, model, status, amount, created in _after_baseline(record, provider, records).values():
+        for request_id, fields in _after_baseline(record, provider, records).items():
+            period, model, status, amount, created, episode_id, source = fields
             if (not isinstance(period, str) or not re.fullmatch(r'\d{4}-(?:0[1-9]|1[0-2])', period)
                     or not isinstance(model, str) or not model
                     or (provider == 'google' and (not isinstance(status, str) or not status))
@@ -119,19 +125,51 @@ def episode_reservation_breakdown(manager, expected_schedule: dict) -> dict[str,
                 raise ValueError('비용 장부의 월·모델·요청 상태·예약액을 확인하세요.')
             try:
                 instant = datetime.fromisoformat(created)
-                day = instant.astimezone(zone).date().isoformat() if instant.utcoffset() is not None else ''
+                if instant.utcoffset() is None:
+                    raise ValueError('Missing ledger timestamp zone')
+                day = instant.astimezone(zone).date().isoformat()
+                utc = instant.astimezone(timezone.utc).isoformat()
             except (TypeError, ValueError, OverflowError):
-                day = ''
+                day, utc = '', ''
             row = grouped[(period, day, model, status)]
             row['requests'] += 1
             row['reserved'] += amount
-        result[provider] = [
+            scope = 'unattributed'
+            if isinstance(episode_id, str) and re.fullmatch(r'[0-9a-f]{32}', episode_id):
+                scope = 'this_episode' if episode_id == record['id'] else 'other_episode'
+            else:
+                episode_id = None
+            requests.append({'provider': provider, 'period': period, 'day': day, 'reserved_at_utc': utc,
+                             'model': model, 'status': status, 'reserved': amount, 'local_request_id': request_id,
+                             'scope': scope, 'request_episode_id': episode_id,
+                             'source_url': source if isinstance(source, str) else ''})
+        summary[provider] = [
             {'period': period, 'day': day, 'model': model, 'status': status, **amounts}
             for (period, day, model, status), amounts in sorted(grouped.items())
         ]
     if manager.get_schedule(schedule_id) != expected_schedule:
         raise ValueError('조회 중 현재 회차가 바뀌었습니다. 예약 화면을 다시 확인하세요.')
-    return result
+    return {'summary': summary, 'requests': requests, 'episode_id': record['id'],
+            'observed_at_utc': datetime.now(timezone.utc).isoformat()}
+
+
+def episode_reservation_csv(snapshot: dict) -> bytes:
+    """Export local reservation evidence for comparison with provider reports."""
+    output = io.StringIO(newline='')
+    writer = csv.writer(output)
+    writer.writerow(('review_episode_id', 'observed_at_utc', 'provider', 'ledger_month', 'provider_day',
+                     'reserved_at_utc', 'model', 'local_status', 'reserved_amount', 'currency', 'local_request_id',
+                     'scope', 'request_episode_id', 'source_url'))
+    for row in snapshot['requests']:
+        google = row['provider'] == 'google'
+        amount = row['reserved'] if google else f'{Decimal(row["reserved"]).scaleb(-6):.6f}'
+        values = (snapshot['episode_id'], snapshot['observed_at_utc'], row['provider'], row['period'], row['day'],
+                  row['reserved_at_utc'], row['model'], row['status'], amount, 'KRW' if google else 'USD',
+                  row['local_request_id'], row['scope'], row['request_episode_id'], row['source_url'])
+        # Treat ledger strings as data if the comparison is opened in a spreadsheet.
+        writer.writerow("'" + value if isinstance(value, str) and value.lstrip().startswith(('=', '+', '-', '@'))
+                        else value for value in values)
+    return output.getvalue().encode('utf-8-sig')
 
 
 def begin_episode(schedule_id: str, run_count: int) -> dict:

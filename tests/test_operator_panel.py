@@ -1,7 +1,9 @@
 """Native episode inspection/attachment uses isolated records, never provider calls."""
 
 import asyncio
+import csv
 import hashlib
+import io
 import json
 import os
 import sqlite3
@@ -959,20 +961,25 @@ class OperatorPanelTests(IsolatedAsyncioTestCase):
         self.assertEqual(before, [p.read_bytes() for p in paths])
 
     async def test_reservation_details_exclude_baseline_and_keep_failed_holds_when_month_setup_is_stale(self):
-        google_budget.reserve_google_output('video', 'veo-3.1-lite-generate-001', 8)
+        before_episode_id = google_budget.reserve_google_output('video', 'veo-3.1-lite-generate-001', 8)
         openai_budget.reserve_openai_speech('tts-1', '가' * 100)
         episode = begin_episode(self.schedule['id'], self.schedule['run_count'])
         self.schedule = self.manager.update_schedule(self.schedule['id'], {'last_episode_id': episode['id']})
-        request = google_budget.reserve_google_output('video', 'veo-3.1-lite-generate-001', 4)
+        with patch.dict(os.environ, {'SHORTSMAKER_EPISODE_ID': episode['id']}):
+            request = google_budget.reserve_google_output('video', 'veo-3.1-lite-generate-001', 4,
+                                                          source_url='https://example.com/episode')
+            speech = openai_budget.reserve_openai_speech('tts-1', '가' * 200)
         google_budget.mark_google_result(request, 'failed')
-        google_budget.reserve_google_output('video', 'veo-3.1-lite-generate-001', 4)
-        openai_budget.reserve_openai_speech('tts-1', '가' * 200)
-        openai_budget.reserve_openai_speech('tts-1', '가' * 400)
+        with patch.dict(os.environ, {'SHORTSMAKER_EPISODE_ID': 'b' * 32}):
+            other = google_budget.reserve_google_output('video', 'veo-3.1-lite-generate-001', 4)
+        with patch.dict(os.environ, {'SHORTSMAKER_EPISODE_ID': ''}):
+            legacy = openai_budget.reserve_openai_speech('tts-1', '가' * 400)
         # Two seconds straddling Pacific midnight share the same UTC day.
         with closing(sqlite3.connect(google_budget._database_path())) as db, db:
             db.execute("UPDATE requests SET created_utc = ? WHERE status = 'failed'", ('2026-11-21T07:59:59+00:00',))
             db.execute("UPDATE requests SET created_utc = ? WHERE reserved_krw = 240 AND status <> 'failed'",
                        ('2026-11-21T08:00:01+00:00',))
+            db.execute("UPDATE requests SET source_url = ? WHERE id = ?", ('=fixture', other))
         with closing(sqlite3.connect(openai_budget._database_path())) as db, db:
             db.execute('UPDATE requests SET created_utc = ? WHERE reserved_micro_usd = 3000',
                        ('2026-11-21T07:59:59+00:00',))
@@ -986,6 +993,22 @@ class OperatorPanelTests(IsolatedAsyncioTestCase):
             await asyncio.sleep(0)
             await self.click_and_wait('예약 내역 조회', 'refresh')
             await asyncio.sleep(0)
+            with patch('nicegui.ui.download.content') as download:
+                self.click('비용 대조용 요청 CSV 내려받기')
+            blob, filename = download.call_args.args
+            self.assertEqual(filename, f'episode-reservations-{episode["id"]}.csv')
+            rows = {row['local_request_id']: row for row in csv.DictReader(io.StringIO(blob.decode('utf-8-sig')))}
+            self.assertNotIn(before_episode_id, rows)
+            self.assertEqual({key: row['scope'] for key, row in rows.items()}, {
+                request: 'this_episode', speech: 'this_episode', other: 'other_episode', legacy: 'unattributed'})
+            self.assertEqual((rows[request]['provider_day'], rows[request]['local_status'],
+                rows[request]['reserved_amount'], rows[request]['currency']), ('2026-11-20', 'failed', '240', 'KRW'))
+            self.assertEqual(rows[legacy]['reserved_at_utc'], '')
+            self.assertEqual(rows[request]['request_episode_id'], episode['id'])
+            self.assertEqual(rows[other]['request_episode_id'], 'b' * 32)
+            self.assertEqual(rows[legacy]['request_episode_id'], '')
+            self.assertEqual(rows[speech]['reserved_amount'], '0.003000')
+            self.assertEqual(rows[other]['source_url'], "'=fixture")
         text = self.text(root)
         self.assertIn('회차 비용 확인 필요', text)
         self.assertIn('2026-11-20 · veo-3.1-lite-generate-001 · 실패 · 1건 · ₩240', text)

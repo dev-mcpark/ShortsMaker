@@ -5,7 +5,7 @@ import sqlite3
 from nicegui import run, ui
 
 from shorts_maker.gui.components.common.safe_ui import safe_refresh
-from shorts_maker.services.operating_budget import episode_reservation_breakdown
+from shorts_maker.services.operating_budget import episode_reservation_csv, episode_reservation_snapshot
 
 
 GOOGLE_STATUS = {
@@ -35,7 +35,7 @@ def render_episode_reservation_panel(manager, schedule):
         elif snapshot is not None:
             for provider, name in (('google', 'Google · 미국 태평양 시간'), ('openai', 'OpenAI · UTC')):
                 ui.label(name).classes('text-xs font-semibold text-slate-200')
-                rows = snapshot[provider]
+                rows = snapshot['summary'][provider]
                 if not rows:
                     ui.label('기준 이후 새 예약 없음').classes('text-xs text-slate-400')
                 for row in rows:
@@ -45,6 +45,13 @@ def render_episode_reservation_panel(manager, schedule):
                     day = row['day'] or '날짜 확인 필요'
                     tail = f'{row["model"]} · {status} · {row["requests"]}건 · {amount}'
                     ui.label(f'장부 월 {row["period"]} · {day} · {tail}').classes('text-xs text-slate-300 break-words')
+            if snapshot['requests']:
+                ui.button('비용 대조용 요청 CSV 내려받기', on_click=download).props('flat icon=download').classes('min-h-[44px]')
+
+    def download():
+        if snapshot is not None and not view.is_deleted:
+            ui.download.content(episode_reservation_csv(snapshot),
+                f'episode-reservations-{snapshot["episode_id"]}.csv', media_type='text/csv')
 
     async def refresh():
         nonlocal error, snapshot
@@ -54,7 +61,7 @@ def render_episode_reservation_panel(manager, schedule):
         loading['value'] = True
         safe_refresh(details)
         try:
-            snapshot = await run.io_bound(episode_reservation_breakdown, manager, schedule)
+            snapshot = await run.io_bound(episode_reservation_snapshot, manager, schedule)
         except (OSError, sqlite3.Error, ValueError, RuntimeError) as failure:
             error = f'예약 내역 확인 필요 · {failure}'
         finally:
@@ -66,6 +73,8 @@ def render_episode_reservation_panel(manager, schedule):
         ui.label('이 회차가 시작된 뒤 장부에 추가된 요청입니다. 날짜는 공급자별 시간대로 환산한 예약일입니다. '
                  '다른 앱 작업의 예약도 포함될 수 있습니다. 실제 사용일과 청구액은 공급자 보고서에서 확인하세요.').classes(
                      'text-xs text-slate-400')
+        ui.label('CSV의 귀속 값은 이 회차(this_episode), 다른 회차(other_episode), 미기록(unattributed)입니다. '
+                 '요청 ID는 앱 장부 번호입니다.').classes('text-xs text-slate-400')
         ui.button('예약 내역 조회', on_click=refresh).props('flat icon=refresh').classes(
             'min-h-[44px]').bind_enabled_from(loading, 'value', lambda value: not value)
         details()

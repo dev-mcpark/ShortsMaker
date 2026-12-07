@@ -12,6 +12,7 @@ from decimal import Decimal, ROUND_CEILING
 
 from shorts_maker.services.budget_calendar import GOOGLE_BUDGET_TIMEZONE
 from shorts_maker.services.monthly_opening import MonthOpeningRequired, save_month_opening, saved_month_opening
+from shorts_maker.services.reservation_scope import reservation_episode_id
 from shorts_maker.services.visual_cost import estimated_scene_cost
 from shorts_maker.utils.config import settings
 
@@ -20,7 +21,7 @@ from shorts_maker.utils.config import settings
 _SCHEMA = """CREATE TABLE IF NOT EXISTS requests (
     id TEXT PRIMARY KEY, period TEXT NOT NULL, model TEXT NOT NULL,
     estimated_usd TEXT NOT NULL, reserved_krw INTEGER NOT NULL,
-    status TEXT NOT NULL, created_utc TEXT NOT NULL, source_url TEXT
+    status TEXT NOT NULL, created_utc TEXT NOT NULL, source_url TEXT, episode_id TEXT
 )"""
 _RECONCILIATION_SCHEMA = """CREATE TABLE IF NOT EXISTS no_charge_reconciliations (
     request_id TEXT PRIMARY KEY, period TEXT NOT NULL, previous_status TEXT NOT NULL,
@@ -153,13 +154,15 @@ def reserve_google_output(mode: str, model: str, duration_seconds: int = 0,
         with closing(_connect_existing()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             _check(db, period, amount)
-            if "source_url" not in {column[1] for column in db.execute("PRAGMA table_info(requests)")}:
+            columns = {column[1] for column in db.execute("PRAGMA table_info(requests)")}
+            if "source_url" not in columns:
                 db.execute("ALTER TABLE requests ADD COLUMN source_url TEXT")
+            episode_id = reservation_episode_id(db, columns)
             db.execute(
-                "INSERT INTO requests (id, period, model, estimated_usd, reserved_krw, status, created_utc, source_url) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO requests (id, period, model, estimated_usd, reserved_krw, status, created_utc, source_url, episode_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (request_id, period, model, str(estimate), amount, "reserved",
-                 datetime.now(timezone.utc).isoformat(), source_url),
+                 datetime.now(timezone.utc).isoformat(), source_url, episode_id),
             )
             # Acquiring the ledger lock or writing the row can outlast the initial month check.
             if _budget_period() != period:
