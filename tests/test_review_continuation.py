@@ -461,6 +461,50 @@ class ReviewContinuationTests(unittest.TestCase):
             labels = [getattr(e, 'text', '') for e in client.elements.values()]
         self.assertTrue(any('7일마다' in label for label in labels))
         self.assertFalse(any('14일/28일' in label for label in labels))
+        upcoming = self.first + timedelta(days=7)
+        self.assertIn(f'다음 대기 예정 · {upcoming:%Y-%m-%d %H:%M} KST', labels)
+
+    def test_continuation_preview_rechecks_the_cutoff_and_matches_overdue_recovery(self):
+        schedule = self.manager.update_schedule(self.schedule['id'], {'frequency': 'Every Week'})
+        upcoming = self.first + timedelta(weeks=1)
+        instant = upcoming - timedelta(seconds=1)
+
+        class Frozen(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return instant.replace(tzinfo=tz)
+
+        with patch('shorts_maker.utils.scheduler.datetime', Frozen):
+            preview = self.manager.review_continuation_slot(schedule)
+            self.assertEqual(preview, (upcoming, False))
+            before = self.manager.filename.read_bytes()
+            instant = upcoming + timedelta(weeks=2, seconds=1)
+            with self.assertRaisesRegex(ValueError, '확인 창을 다시 여세요'):
+                self.manager.resume_after_video_review(schedule['id'], str(self.video),
+                    expected_schedule_sha256=schedule_sha256(schedule), note='계속 검토', expected_slot=preview)
+            self.assertEqual(self.manager.filename.read_bytes(), before)
+            caught_up = self.manager.review_continuation_slot(schedule)
+            self.assertEqual(caught_up, (upcoming + timedelta(weeks=2), True))
+            resumed = self.manager.resume_after_video_review(schedule['id'], str(self.video),
+                expected_schedule_sha256=schedule_sha256(schedule), note='계속 검토', expected_slot=caught_up)
+            self.assertEqual(self.manager._due_slot(resumed)['scheduled_for'], caught_up[0].isoformat())
+            asyncio.run(self.manager.queue_overdue())
+            queued = self.manager.get_schedule(schedule['id'])
+        self.assertEqual(queued['scheduled_for'], caught_up[0].isoformat())
+        self.assertEqual(queued['skipped_slots'], [upcoming.isoformat(), (upcoming + timedelta(weeks=1)).isoformat()])
+        self.assertNotIn('accepted_at', queued['run_history'][-1])
+
+    def test_continuation_uses_existing_creation_anchor_for_legacy_interval(self):
+        created = self.first - timedelta(hours=1)
+        schedule = self.manager.update_schedule(self.schedule['id'], {
+            'first_run_at': None, 'interval_anchor_at': None, 'created_at': created.isoformat(),
+            'time': self.first.strftime('%H:%M'), 'frequency': 'Every Week',
+        })
+        projected = self.manager.review_continuation_slot(schedule)
+        resumed = self.manager.resume_after_video_review(schedule['id'], str(self.video),
+            expected_schedule_sha256=schedule_sha256(schedule), note='기존 기준 유지', expected_slot=projected)
+        self.assertEqual(resumed['interval_anchor_at'], schedule['created_at'])
+        self.assertEqual(self.manager.review_continuation_slot(resumed), projected)
 
     def test_native_adoption_shows_bound_video_and_requires_a_current_explicit_decision(self):
         async def exercise():

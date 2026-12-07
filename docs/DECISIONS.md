@@ -1292,6 +1292,8 @@ The Namdaemun edit used two approved frames after the generated movement failed 
 
 At initial RSS review, owner adoption advances the schedule to its next slot. After explicit continuation with adoption deferred, later adoption changes the editorial state and preserves the schedule's current pause or enabled state. Share the SQLite transition lock with manual pause/resume. Bind the adoption confirmation to the attached file and saved schedule, then recheck the snapshot around file verification. Display the real saved cadence in the separate continuation confirmation.
 
+2026-12-07 update. Show the projected KST slot in the agent continuation confirmation using the clock's existing anchored interval and overdue policy. Identify a due slot that the host would register on synchronization. Recheck both the slot and its due state under the existing transition lock so a dialog left open across the cutoff requires a new confirmation. For a legacy interval without an explicit anchor, retain the creation timestamp already used by the clock. This preview leaves the host's registration and production preflight to their existing paths.
+
 ## 2026-11-22 — Record later editorial decisions on the archived run
 
 After the queue advances, the owner may play and adopt a deferred attached review from execution history. Bind the action to one archived run and its exact stored digest, original continuation receipt and verified review media. Write the editorial status and timestamp to that run under the existing transition lock. Keep the original receipt, current run, next slot and cost records intact. An archived decision carries no production or publishing authority.

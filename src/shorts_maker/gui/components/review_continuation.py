@@ -72,18 +72,29 @@ def render_review_continuation(state, manager, schedule, refresh):
         def open_dialog():
             if view.is_deleted or state.is_busy:
                 return
+            projected = None
+            if schedule.get('review_operator') == 'agent':
+                try:
+                    projected = manager.review_continuation_slot(schedule)
+                except (KeyError, ValueError, TypeError, OverflowError):
+                    safe_notify('다음 대기 시각을 확인할 수 없습니다. 저장된 일정의 기준 시각을 확인하세요.', type='negative')
+                    return
             with ui.dialog() as dialog, ui.card().classes('w-full max-w-lg'):
                 ui.label('채택을 보류하고 다음 회차를 예약할까요?').classes('text-lg')
                 days = INTERVAL_WEEKS[schedule['frequency']] * 7
                 ui.label(f'{days}일마다 반복하는 현재 일정으로 다음 소재를 예약합니다. 기존 대본·검토본·비용과 채택 보류 상태를 보존합니다.').classes('text-sm')
-                ui.label('다음 회차는 기준 시각에 대기 상태로 들어가며, 제작은 예산과 인증을 확인한 뒤 시작합니다.').classes('text-sm')
+                if projected:
+                    when, catch_up = projected
+                    label = '지난 대기 회차 · 재개 후 호스트 동기화 시 등록' if catch_up else '다음 대기 예정'
+                    ui.label(f'{label} · {when:%Y-%m-%d %H:%M} KST').classes('text-sm font-medium')
+                ui.label('대기 등록 후 예산과 인증을 확인해야 제작을 시작할 수 있습니다.').classes('text-sm')
                 note = ui.textarea('검토·예약 메모', value='현재 완성본 채택은 보류하고 다음 예약 회차에서 개선을 이어갑니다.').classes('w-full').props('outlined')
                 def confirm():
                     if view.is_deleted or dialog.is_deleted or not dialog.value or state.is_busy:
                         return
                     try:
                         manager.resume_after_video_review(schedule['id'], schedule['last_video_path'],
-                            expected_schedule_sha256=expected, note=note.value)
+                            expected_schedule_sha256=expected, note=note.value, expected_slot=projected)
                         dialog.close()
                         refresh()
                         safe_notify('미채택 검토본을 보존하고 다음 회차를 예약했습니다.', type='positive')

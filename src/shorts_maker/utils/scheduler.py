@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import List, Dict, Optional, Any
 from datetime import datetime, timedelta
 from contextlib import contextmanager
+from zoneinfo import ZoneInfo
 
 from shorts_maker.utils.logger import get_logger
 from shorts_maker.utils.source_manager import SourceManager
@@ -22,6 +23,7 @@ from shorts_maker.utils.source_manager import SourceManager
 
 INTERVAL_WEEKS = {"Every Week": 1, "Every 2 Weeks": 2, "Every 4 Weeks": 4}
 TRIGGER_FIELDS = ('time', 'frequency', 'interval_anchor_at', 'first_run_at', 'review_operator')
+SEOUL = ZoneInfo('Asia/Seoul')
 
 
 _PROVIDER_LIMIT = re.compile(r"(?<!\d)429(?!\d)|RESOURCE_EXHAUSTED", re.IGNORECASE)
@@ -136,10 +138,9 @@ class ScheduleManager:
         return first + timedelta(days=1) if first <= created else first
 
     @classmethod
-    def _due_slot(cls, schedule):
-        from zoneinfo import ZoneInfo
-
-        now = datetime.now(ZoneInfo('Asia/Seoul')).replace(tzinfo=None)
+    def _due_slot(cls, schedule, *, now=None):
+        if now is None:
+            now = datetime.now(SEOUL).replace(tzinfo=None)
         first = cls._interval_start(schedule)
         if now < first:
             return None
@@ -154,6 +155,19 @@ class ScheduleManager:
         count = max(0, (slot - missed_start) // interval)
         return {'scheduled_for': slot.isoformat(), 'late_by_seconds': round((now - slot).total_seconds(), 3),
                 'skipped_slots': [(missed_start + i * interval).isoformat() for i in range(count)]}
+
+    @classmethod
+    def review_continuation_slot(cls, schedule: dict) -> tuple[datetime, bool]:
+        """Return the projected KST slot and whether the host would recover it as due."""
+        now = datetime.now(SEOUL).replace(tzinfo=None)
+        if due := cls._due_slot(schedule, now=now):
+            return datetime.fromisoformat(due['scheduled_for']), True
+        first = cls._interval_start(schedule)
+        previous = datetime.fromisoformat(schedule['scheduled_for'])
+        if previous < first:
+            return first, False
+        interval = timedelta(weeks=INTERVAL_WEEKS[schedule['frequency']])
+        return first + ((previous - first) // interval + 1) * interval, False
 
     async def queue_overdue(self):
         """Recover at most the latest due slot, recording skipped slots without paying or replaying them."""
@@ -542,7 +556,8 @@ class ScheduleManager:
             return updated
 
     def resume_after_video_review(self, schedule_id: str, video_path: str, *,
-                                  expected_schedule_sha256: str, note: str) -> Dict[str, Any]:
+                                  expected_schedule_sha256: str, note: str,
+                                  expected_slot: tuple[datetime, bool] | None = None) -> Dict[str, Any]:
         """Continue the same RSS cadence without adopting or replacing its review copy."""
         from shorts_maker.services.operating_status import schedule_sha256
         from shorts_maker.services.operating_budget import episode_path, load_episode
@@ -565,13 +580,18 @@ class ScheduleManager:
             _, video, digest, video_id = self._verified_pending_video(schedule_id, video_path)
             if schedule_sha256(self.get_schedule(schedule_id)) != expected_schedule_sha256:
                 raise ValueError('검토 중 일정이 변경됐습니다. 현재 예약을 다시 확인하세요.')
-            updated = self.update_schedule(schedule_id, {
+            if expected_slot is not None and self.review_continuation_slot(current) != expected_slot:
+                raise ValueError('예정 시각을 지났거나 대기 회차가 변경됐습니다. 확인 창을 다시 여세요.')
+            fields = {
                 'enabled': True, 'last_result': 'private_review_deferred',
                 'review_continuation': {'continued_at': datetime.now().astimezone().isoformat(),
                     'note': note.strip(), 'without_acceptance': True,
                     'previous_result': current['last_result'], 'video_path': str(video),
                     'video_sha256': digest, 'youtube_id': video_id},
-            })
+            }
+            if not current.get('interval_anchor_at') and not current.get('first_run_at'):
+                fields['interval_anchor_at'] = current['created_at']
+            updated = self.update_schedule(schedule_id, fields)
             if updated is None:
                 raise ValueError('일정이 사라져 다음 회차 예약을 저장하지 못했습니다.')
             return updated
