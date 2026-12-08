@@ -1,6 +1,6 @@
 # Current status
 
-Updated: 2026-12-08. This file owns the active milestone and known limits. Code and tests remain the final evidence.
+Updated: 2026-12-09. This file owns the active milestone and known limits. Code and tests remain the final evidence.
 
 ## Goal and milestones
 
@@ -46,6 +46,8 @@ The November 18 slot produced the Namdaemun review copy, which the owner publish
 | 5. Sustainable publishing and iterative development | First scheduled copy needs improvement after owner review; chat-model comparison/access and billed allocation open; no accepted recurring series | Meet the initial product and operational acceptance above: a usable deployed app and three consecutive accepted private-upload cycles within approved budgets, with evidence-based improvements, verification, and shared handoff after each cycle. Code repairs are allowed and tracked. Continue recurring operations after setup validation. |
 
 ## Current evidence and limits
+
+- **2026-12-09 prepare a sourced candidate for the next eligible weekly slot.** The strongest of three December leads is Ttukseom's outdoor pool returning as a snow sledding site. Current Seoul notices support the planned opening and both slope lengths. Prior-season Seoul reporting supports the same seasonal use. Studio's unpaid article extractor retained the relevant facts from both HTML pages. The brief proposes recognizable motion in the first second and a visible answer by ten seconds, based on the slower reveal in the Seoul Station cut and the existing public and Namdaemun opening comparisons. The article choice and treatment await review in an eligible episode. Read-only checks showed enough local December reserve room for the standard episode caps. The queue process and Studio were running. At inspection before 10:06 KST the recurring schedule remained paused with the December 2 copy attached. No production, ledger write, upload, owner verdict or deployment occurred. [Source shortlist and scene plan](../outputs/evaluation/weekly_topic_preflight_20261209/brief.md).
 
 - **2026-12-08 finish the isolated private-upload and restart handoff in review mode.** In the browser an already rendered, reviewed episode was blocked by the paid-generation checks on the Publishing callback and scoped dispatcher. Both now let the existing typed private-upload action run with generation disabled. Live authentication, exact video/script and source checks, whole-cut review and duplicate protection remain in the existing uploader and worker. The native regression now uses the real Publishing button and child process with the Studio paid switch off and stale fixture ledgers. All 878 offline tests passed. In isolated Studio a single simulated YouTube request matched the verified MP4 digest, private request and saved Veo review. After a process restart the UI found the same ID, explicitly attached the cut to the same episode and confirmed that the upload button stayed disabled when opening that cut again. The fixture remained paused awaiting adoption. No outside request or paid call ran. Production Studio and its paused schedule stayed in place. Deployment awaits safe input state, and a real app-led private upload still needs verification. [Local upload and restart evidence](../outputs/evaluation/studio_upload_restart_20261208/upload-restart-review.json).
 
