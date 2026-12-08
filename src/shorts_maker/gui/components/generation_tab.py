@@ -1054,7 +1054,7 @@ def render_generation_tab(state: 'AppState') -> None:
                 return
             try:
                 state.require_execution_context(expected_execution,
-                    local_edit=bool(manual_clip_paths and state.prepared_narration_manifest))
+                    generation_free=bool(manual_clip_paths and state.prepared_narration_manifest))
                 prepared_audio = state.prepared_audio_paths()
                 service = state.new_production_service()
             except (OSError, ValueError, TypeError, RuntimeError) as error:

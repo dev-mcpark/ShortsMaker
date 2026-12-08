@@ -39,7 +39,7 @@ class ScopedProductionService(ProductionService):
                     file.write(self._request_digest)
 
     async def _dispatch(self, operation, script=None, **parameters):
-        if operation != 'local_edit':
+        if operation not in {'local_edit', 'upload'}:
             require_paid_production_enabled()
         scope = EpisodeScope.model_validate(self.scope)
         current, _ = await asyncio.to_thread(scope_status, scope, script)

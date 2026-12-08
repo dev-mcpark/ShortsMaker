@@ -383,7 +383,7 @@ def render_publishing_tab(state: 'AppState') -> None:
                         return
 
                     try:
-                        state.require_execution_context(expected_execution)
+                        state.require_execution_context(expected_execution, generation_free=True)
                         service = state.get_or_create_service()
                         state.youtube_upload_in_progress = True
                         safe_notify('YouTube에 비공개로 업로드 중입니다.', type='info')
@@ -449,7 +449,7 @@ def render_publishing_tab(state: 'AppState') -> None:
                                 return
                             saving_cut['value'] = True
                             try:
-                                state.require_execution_context(expected_execution, local_edit=True)
+                                state.require_execution_context(expected_execution, generation_free=True)
                                 if not state.is_script_reviewed() or state.has_unapplied_script_draft() or scope != state.operating_scope:
                                     raise ValueError('현재 회차의 대본과 완성본을 다시 확인하세요.')
                                 report = selected_report()

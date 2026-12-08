@@ -725,6 +725,8 @@ httpx.HTTPTransport.handle_request = httpx.AsyncHTTPTransport.handle_async_reque
         self.assertEqual(attached['last_result'], 'script_review_pending')
 
     async def test_private_upload_of_finished_cut_uses_same_episode_with_stale_ledgers(self):
+        from shorts_maker.gui.components.publishing_tab import render_publishing_tab
+
         video = settings.output_dir / 'finished.mp4'
         await asyncio.to_thread(subprocess.run, [
             FFMPEG_BINARY, '-hide_banner', '-loglevel', 'error',
@@ -766,18 +768,32 @@ YouTubeUploader.upload = upload
         protected = [self.manager.filename, episode_path(self.record['id']),
                      google_budget._database_path(), openai_budget._database_path(), video]
         before = [path.read_bytes() for path in protected]
-        with patch.dict(os.environ, {'PYTHONPATH': str(hooks), 'STUDIO_TEST_OUTPUT': str(settings.output_dir)}):
-            result = await asyncio.wait_for(self.state.new_production_service().upload_to_youtube(
-                str(video), {'title': '검토본', 'description': self.script.source_url}, expected_video_sha256=digest,
-            ), 25)
-        self.assertTrue(result.success, result.error)
-        self.assertEqual(result.youtube_id, 'fixture_review_123')
+        self.state.final_video_path = str(video)
+        with patch.dict(os.environ, {'PYTHONPATH': str(hooks), 'STUDIO_TEST_OUTPUT': str(settings.output_dir)}), patch.object(
+                settings, 'paid_production_enabled', False), patch.object(core, 'loop', asyncio.get_running_loop()):
+            client = Client(page('/review-mode-upload'))
+            try:
+                with client:
+                    render_publishing_tab(self.state)
+                    disclosure = next(widget for widget in client.elements.values()
+                                      if isinstance(widget, ui.radio) and 'yes' in widget.options)
+                    disclosure.value = 'yes'
+                    upload = next(widget for widget in client.elements.values()
+                                  if getattr(widget, 'text', '') == 'YouTube에 비공개 업로드')
+                    callback = next(event.handler for event in upload._event_listeners.values() if event.type == 'click')
+                    before_tasks = asyncio.all_tasks()
+                    callback(None)
+                    task, = (task for task in asyncio.all_tasks() - before_tasks if 'upload_video' in task.get_name())
+                    await asyncio.wait_for(task, 25)
+            finally:
+                client.delete()
+        self.assertEqual(json.loads(report.read_text())['youtube_id'], 'fixture_review_123')
         self.assertEqual(json.loads(report.read_text())['youtube_upload_request']['status']['privacyStatus'], 'private')
         self.assertFalse(self.pending.exists())
         self.assertFalse(video.with_suffix('.upload-pending.json').exists())
         self.assertEqual([path.read_bytes() for path in protected], before)
         from shorts_maker.services.episode_review_recovery import recovered_review_copies
-        self.assertEqual(recovered_review_copies(self.manager, self.schedule)[str(video)]['youtube_id'], result.youtube_id)
+        self.assertEqual(recovered_review_copies(self.manager, self.schedule)[str(video)]['youtube_id'], 'fixture_review_123')
 
     async def test_local_worker_requires_complete_media_and_disabled_paid_mode(self):
         request, path, digest = self.request('local_edit')
