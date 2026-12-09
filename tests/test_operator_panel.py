@@ -378,6 +378,7 @@ class OperatorPanelTests(IsolatedAsyncioTestCase):
             self.assertIn('기본 5장면의 출력 예약 추정', '\n'.join(
                 getattr(e, 'text', '') for e in self.client.elements.values()))
             self.assertIn('영상 장면의 첫 프레임 포함', self.text(self.client.content))
+            self.assertIn('기본 화면 구성 · Veo 영상 2장면 · 이미지 3장면', self.text(self.client.content))
             self.click('취소')
             await self.click_and_wait('이 회차 기획 실행', 'confirm')
             plan.assert_not_awaited()
@@ -410,6 +411,11 @@ class OperatorPanelTests(IsolatedAsyncioTestCase):
             await self.click_and_wait('예약 회차 기획 시작', 'plan_preview')
             self.assertIn('선택 기사 · ' + self.state.planning_url,
                           [getattr(element, 'text', '') for element in self.client.elements.values()])
+            source_link = next(element for element in self.client.elements.values()
+                               if getattr(element, 'text', '') == '선택한 기사 원문 열기')
+            self.assertEqual(source_link._props['href'], self.state.planning_url)
+            self.assertEqual(source_link._props['rel'], 'noopener noreferrer')
+            self.assertEqual(source_link._props['target'], '_blank')
             plan.assert_not_awaited()
             await self.click_and_wait('이 회차 기획 실행', 'confirm')
             plan.assert_awaited_once_with(self.manager, self.schedule)
@@ -424,7 +430,8 @@ class OperatorPanelTests(IsolatedAsyncioTestCase):
             entered.set()
             await release.wait()
             return {'google_remaining_krw': 3000, 'openai_remaining_usd': .3,
-                    'minimum_visual_scenes': 5, 'minimum_visual_reservation_krw': 636,
+                    'minimum_visual_scenes': 5, 'minimum_video_scenes': 2, 'source_url': None,
+                    'minimum_visual_reservation_krw': 636,
                     'new_visual_reservation_krw': 705, 'max_fully_new_scenes': 7}
 
         with self.client, patch.object(operator_panel.run, 'io_bound', side_effect=delayed_check) as check:

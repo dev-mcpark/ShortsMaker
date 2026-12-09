@@ -12,7 +12,7 @@ from shorts_maker.services.operating_budget import (
     default_episode_caps, episode_new_visual_plan, episode_video_spec, episode_visual_limits,
 )
 from shorts_maker.services.operating_status import operator_status, schedule_sha256
-from shorts_maker.services.visual_cost import minimum_planning_visuals
+from shorts_maker.services.visual_cost import minimum_planning_video_scenes, minimum_planning_visuals
 from shorts_maker.utils.config import PROJECT_ROOT, settings
 from shorts_maker.utils.logger import get_logger
 from shorts_maker.utils.paid_gate import require_paid_production_enabled
@@ -53,7 +53,7 @@ def planning_preflight(manager, expected: dict) -> dict:
             or current.get('last_result') != 'operator_pending'
             or current.get('last_video_path') or current.get('last_youtube_id')):
         raise ValueError('변경되지 않은 에이전트 제작 대기 회차만 기획할 수 있습니다.')
-    manager.pending_planning_source(current)
+    source_url = manager.pending_planning_source(current)
     status = operator_status(current)
     if status.get('operation_pending_unverified'):
         raise ValueError('이전 실행 결과를 먼저 대조하세요.')
@@ -79,6 +79,8 @@ def planning_preflight(manager, expected: dict) -> dict:
                          f'Google 월·회차 잔여 상한은 ₩{room["google_remaining_krw"]:,}이며 '
                          f'이 회차의 비주얼 상한은 ${visual_cap:.2f}입니다.')
     room['minimum_visual_scenes'] = ScriptPlanner.MIN_SCENES
+    room['minimum_video_scenes'] = minimum_planning_video_scenes(mode, ScriptPlanner.MIN_SCENES)
+    room['source_url'] = source_url
     room['minimum_visual_reservation_krw'] = minimum_krw
     room['new_visual_reservation_krw'], room['max_fully_new_scenes'] = episode_new_visual_plan(
         mode, range(ScriptPlanner.MIN_SCENES, ScriptPlanner.MAX_SCENES + 1), room['google_remaining_krw'],

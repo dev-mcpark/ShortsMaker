@@ -8,6 +8,8 @@
 
 `operating_budget.episode_new_visual_plan` adds first-frame reservations for the default video scenes. The planning confirmation uses its bounded estimate, and the scoped scheduler uses the same calculation to give the writer a scene-count preference. Per-scene production checks own the actual reserve.
 
+`scheduled_planning.planning_preflight` returns the resolved episode source and the default Veo scene count from the same visual-cost rules. `operator_panel.py` uses those values for the public source link and video/image breakdown in the planning confirmation.
+
 `ScheduleManager` records a confirmed pre-scoring RSS read failure on the same waiting agent episode. `operating_status.py` exposes the reason, and `operator_panel.py` offers the existing source picker and budget-checked planning confirmation to resume.
 
 A completed Veo-fit rejection of an article picked for that agent episode retains the rejected URL in the episode-bound schedule history and returns the same run to source selection. `pending_planning_source` rejects another direct submission of that URL and the scoped planner filters it from RSS before scoring. Studio explains the exclusion, requires another selection or an explicit switch to RSS, and uses the existing locked source write and budget confirmation. Unknown responses keep their original stop path.
