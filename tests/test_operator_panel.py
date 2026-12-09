@@ -864,6 +864,20 @@ class OperatorPanelTests(IsolatedAsyncioTestCase):
         audit.write_text('{}')
         self.assertEqual(recovered_episode_edits(self.manager, self.schedule), {})
 
+    async def test_edit_recovery_uses_the_editor_receipt_even_if_the_report_matches_replacement_bytes(self):
+        from shorts_maker.services.episode_review_recovery import recovered_episode_edits
+
+        receipt, _ = self.saved_edit()
+        original_digest = hashlib.sha256(self.video.read_bytes()).hexdigest()
+        receipt.write_text(json.dumps({**json.loads(receipt.read_text()), 'video_sha256': original_digest}))
+        self.assertIn(str(self.video), recovered_episode_edits(self.manager, self.schedule))
+
+        replacement = b'other quality-passed video for the same script'
+        self.video.write_bytes(replacement)
+        report = json.loads(self.report.read_text())
+        self.report.write_text(json.dumps({**report, 'video_sha256': hashlib.sha256(replacement).hexdigest()}))
+        self.assertEqual(recovered_episode_edits(self.manager, self.schedule), {})
+
     async def test_edit_recovery_explicitly_opens_same_episode_without_writes_or_dispatch(self):
         self.state = AppState()
         self.saved_edit()

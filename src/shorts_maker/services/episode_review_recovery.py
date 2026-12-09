@@ -69,7 +69,7 @@ def _recovered_results(manager, expected_schedule, operations, verify_media, *, 
             if receipt['kind'] != 'production' or receipt.get('cancelled', False):
                 continue
             result = receipt['value']
-            if result['success'] and (info := verify_media(request, result)):
+            if result['success'] and (info := verify_media(request, receipt)):
                 matches[info['video_path']] = info
         except (OSError, ValueError, RuntimeError):
             continue
@@ -84,7 +84,8 @@ def recovered_review_copies(manager, expected_schedule: dict) -> dict[str, dict[
 
 
 def _recovered_uploads(manager, expected_schedule, reaped_command=None):
-    def verify_media(request, result):
+    def verify_media(request, receipt):
+        result = receipt['value']
         if (not request.video_path or result.get('video_path') != request.video_path
                 or not result.get('youtube_id')):
             return None
@@ -185,7 +186,8 @@ def recovered_episode_edits(manager, expected_schedule: dict) -> dict[str, dict[
 
 
 def _recovered_edits(manager, expected_schedule, reaped_command=None):
-    def verify_media(request, result):
+    def verify_media(request, receipt):
+        result = receipt['value']
         path = result.get('video_path')
         if not path or not result.get('ready_for_upload') or result.get('youtube_id'):
             return None
@@ -196,8 +198,10 @@ def _recovered_edits(manager, expected_schedule, reaped_command=None):
                 or report_path.is_symlink() or upload_pending.exists() or upload_pending.is_symlink()):
             return None
         report = completed_video(path)
+        saved_digest = receipt.get('video_sha256')
         if (report.get('script_sha256') != request.script_sha256
                 or report.get('source_url') != expected_schedule['last_script'].get('source_url')
+                or (saved_digest is not None and report['video_sha256'] != saved_digest)
                 or report.get('youtube_id') or report.get('uploaded_at_utc') or report.get('youtube_upload_request')):
             return None
         return {'video_path': report['video_path'], 'video_sha256': report['video_sha256']}

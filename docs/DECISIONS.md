@@ -1322,6 +1322,8 @@ If the Studio launcher stopped before archiving its pending audit, allow the own
 
 2026-11-28 update. Recover an interrupted planning launcher under the same lock when its zero exit code and departed PID are recorded, its fixed command identifies the same schedule, and the saved script matches that episode's script and source. Recheck the preview on confirmation before archiving the audit. A missing terminal result or a mismatched file leaves the episode blocked.
 
+2026-12-09 update. Bind each new scoped edit receipt to the MP4 digest calculated by the editor after the quality check. Require the digest in successful, upload-ready version 2 edit receipts and compare it when reopening a cut or confirming an interrupted edit result. A different MP4 and matching replacement production report cannot stand in for that receipt. Requests saved before this field existed retain their earlier report-based check. Upload authorization and whole-cut review remain separate.
+
 ## 2026-11-28 — Retain explicit Studio confirmation of a saved episode script
 
 Save a separate local receipt when the editor explicitly confirms the current scheduled script or saves an already confirmed revision to that episode. Bind it to episode scope, exact script digest and revision path so the same workspace can reopen after restart without altering the schedule digest used by submitted requests. An absent, mismatched or malformed receipt leads to ordinary review. Older revisions, unsaved changes, imported work drafts and model results carry no Studio confirmation by themselves. The existing scope, unresolved-result, draft and production gates still own admission to their respective actions.

@@ -48,6 +48,7 @@ class ScopedProductionService(ProductionService):
         if self.review_receipt != script_draft_key(current_script):
             raise ValueError('회차의 현재 대본을 먼저 확인하세요.')
         request = StudioAction(scope=scope, operation=operation,
+            schema_version=2 if operation in {'edit', 'local_edit'} else 1,
             schedule_sha256=schedule_sha256(current), script_sha256=script_sha256(current_script.model_dump(mode='json')),
             review_receipt=self.review_receipt, mode=self.mode, image_model=settings.image_model_id,
             editor_options=self.editor_options,
@@ -94,7 +95,7 @@ class ScopedProductionService(ProductionService):
                 raise ValueError(receipt['error'])
             if receipt['kind'] == 'path':
                 return receipt['value']
-            data = receipt['value']
+            data = {**receipt['value'], 'video_sha256': receipt.get('video_sha256')}
             if data.get('script'):
                 data['script'] = ShortsScript.model_validate(data['script'])
             result = ProductionResult(**data)

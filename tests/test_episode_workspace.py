@@ -554,6 +554,19 @@ httpx.HTTPTransport.handle_request = httpx.AsyncHTTPTransport.handle_async_reque
         self.assertEqual([path.read_bytes() for path in protected], before)
         from shorts_maker.services.episode_review_recovery import recovered_episode_edits
         self.assertIn(result.video_path, recovered_episode_edits(self.manager, self.schedule))
+        digest = hashlib.sha256(Path(result.video_path).read_bytes()).hexdigest()
+        self.assertEqual(result.video_sha256, digest)
+        request_path, = action.action_directory().glob('*.request.json')
+        request_digest = hashlib.sha256(request_path.read_bytes()).hexdigest()
+        self.assertEqual(action.read_request(request_path, request_digest).schema_version, 2)
+        self.assertEqual(action.validate_receipt(request_path, request_digest)['video_sha256'], digest)
+        receipt_path = request_path.with_suffix('.result.json')
+        receipt = json.loads(receipt_path.read_text())
+        del receipt['video_sha256']
+        receipt_path.write_text(json.dumps(receipt))
+        with self.assertRaisesRegex(ValueError, '영상 해시'):
+            action.validate_receipt(request_path, request_digest)
+        self.assertEqual(recovered_episode_edits(self.manager, self.schedule), {})
 
     async def test_new_veo_episode_blocks_upload_without_verified_core_shots(self):
         self.schedule = self.manager.update_schedule(self.schedule['id'], {

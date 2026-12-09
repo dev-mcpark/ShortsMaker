@@ -35,6 +35,7 @@ class EpisodeScope(BaseModel):
 
 class StudioAction(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
+    schema_version: Literal[1, 2] = 1
     scope: EpisodeScope
     operation: Literal['frame', 'raw', 'narration', 'edit', 'local_edit', 'upload']
     schedule_sha256: str = Field(pattern=r'^[0-9a-f]{64}$')
@@ -126,7 +127,13 @@ def validate_receipt(path: str | Path, request_sha256: str) -> dict:
             or data.get('status') != 'returned' or data.get('kind') not in {'path', 'production', 'error'}):
         raise ValueError('회차 결과 영수증이 요청과 일치하지 않습니다.')
     if data['kind'] == 'production':
-        TypeAdapter(ProductionResult).validate_json(json.dumps(data.get('value')), strict=True)
+        production = TypeAdapter(ProductionResult).validate_json(json.dumps(data.get('value')), strict=True)
+        video_digest = data.get('video_sha256')
+        requires_digest = (action.schema_version == 2 and action.operation in {'edit', 'local_edit'}
+                           and production.success and production.ready_for_upload)
+        if ((requires_digest or video_digest is not None)
+                and (not isinstance(video_digest, str) or not re.fullmatch(r'[0-9a-f]{64}', video_digest))):
+            raise ValueError('회차 편집 결과의 영상 해시가 필요합니다.')
     elif not isinstance(data.get('error' if data['kind'] == 'error' else 'value'), str) or not data.get('error' if data['kind'] == 'error' else 'value'):
         raise ValueError('회차 결과 내용이 올바르지 않습니다.')
     if type(data.get('cancelled', False)) is not bool:
@@ -256,6 +263,9 @@ async def execute_action(request: StudioAction, path: Path, digest: str):
             payload = {'kind': 'production', 'value': asdict(result)}
             payload['value']['script'] = result.script.model_dump(mode='json') if result.script else None
             payload['value']['script_context'] = None
+            video_digest = payload['value'].pop('video_sha256')
+            if request.operation in {'edit', 'local_edit'} and video_digest is not None:
+                payload['video_sha256'] = video_digest
         return {**payload, 'cancelled': service.is_cancelled()}
     finally:
         watcher.cancel()

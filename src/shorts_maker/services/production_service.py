@@ -155,6 +155,7 @@ class ProductionResult:
     review_pending: bool = False
     script_context: Optional[ScriptGenerationContext] = field(default=None, repr=False)
     narration_manifest_path: Optional[str] = None
+    video_sha256: Optional[str] = None
 
 
 class ProductionService:
@@ -1065,6 +1066,7 @@ class ProductionService:
                 reused_scenes=reused_scenes,
                 report_path=report_path,
                 narration_manifest_path=narration_manifest,
+                video_sha256=video_sha256,
             )
 
         except Exception as e:

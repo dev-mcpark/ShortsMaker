@@ -48,6 +48,8 @@ The archived review dialog reuses the same reservation panel and CSV format. `ar
 
 The same recovery path accepts pending `edit` and `local_edit` audits with an exited launcher, matching successful receipt and exact quality-passed MP4 without upload evidence. New Studio audits carry the action kind. Legacy audits can be checked through the edit and upload actions, each of which verifies its own typed request. Archiving preserves the audit bytes under the schedule lock. The existing completed-edit picker reopens the episode and MP4 for whole-cut review.
 
+New scoped edit requests use version 2. `ProductionService` returns the SHA-256 calculated after the quality check, and `studio_episode_action.py` stores it in the completed receipt. Edit recovery compares that digest with the verified production report and MP4. Legacy requests without a digest retain the existing report-based recovery path.
+
 `services/youtube_connection.py` derives a local hint from the saved scope, expiry and token-field presence. `youtube_connection_panel.py` displays the hint and uses the existing auth-only/check subprocess for an explicit authorization check or reconnect.
 
 `services/monthly_opening.py` stores confirmed provider-month openings in the existing Google and OpenAI reservation databases. Both provider guards read this record within the normal budget and reservation path. `budget_panel.py` offers explicit input when a readable ledger lacks a confirmed current-month opening. `test_episode_workspace.py` exercises the same ledger reads and limits through the Studio scoped CLI and child.
