@@ -667,6 +667,21 @@ class ScheduleManager:
         _, video, video_hash, video_id = self._verified_pending_video(schedule_id, video_path)
         return {'video_path': str(video), 'video_sha256': video_hash, 'youtube_id': video_id}
 
+    def attached_video_info(self, schedule_id: str, *, expected_schedule_sha256: str) -> Dict[str, str]:
+        """Identify the current uploaded review before previewing its local bytes."""
+        from shorts_maker.services.operating_status import schedule_sha256
+
+        schedule = self.get_schedule(schedule_id)
+        if (not schedule or schedule_sha256(schedule) != expected_schedule_sha256
+                or schedule.get('last_result') not in {
+                    'script_review_pending', 'private_review_accepted', 'private_review_deferred'}
+                or not schedule.get('last_youtube_id')):
+            raise ValueError('회차가 변경됐습니다. 현재 검토본을 다시 확인하세요.')
+        video, video_hash, video_id = self._verified_review_media(schedule, schedule.get('last_video_path'))
+        if self.get_schedule(schedule_id) != schedule:
+            raise ValueError('파일 확인 중 회차가 변경됐습니다. 현재 검토본을 다시 확인하세요.')
+        return {'video_path': str(video), 'video_sha256': video_hash, 'youtube_id': video_id}
+
     @staticmethod
     def _archived_review(schedule, run_count: int, expected_run_sha256: str) -> tuple[int, dict]:
         from shorts_maker.services.operating_status import schedule_sha256

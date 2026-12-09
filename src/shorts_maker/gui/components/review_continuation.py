@@ -13,6 +13,47 @@ from shorts_maker.services.operating_status import schedule_sha256
 from shorts_maker.utils.scheduler import INTERVAL_WEEKS
 
 
+def render_attached_video_preview(manager, schedule, media_source):
+    expected = schedule_sha256(schedule)
+    checking = {'value': False}
+    notice = ui.label().classes('text-sm text-amber-200 break-words').props('role=status')
+
+    with ui.dialog() as dialog, ui.card().classes('w-full max-w-sm'):
+        content = ui.column().classes('w-full')
+
+    async def open_preview():
+        if notice.is_deleted or dialog.is_deleted or dialog.value or checking['value']:
+            return
+        checking['value'] = True
+        content.clear()
+        notice.set_text('연결된 영상과 업로드 기록 확인 중…')
+        try:
+            info = await asyncio.to_thread(manager.attached_video_info, schedule['id'],
+                                           expected_schedule_sha256=expected)
+            if notice.is_deleted or dialog.is_deleted:
+                return
+            source = media_source(info['video_path'])
+            if not source:
+                raise ValueError('연결된 영상 파일을 열 수 없습니다.')
+        except (OSError, ValueError, RuntimeError) as error:
+            if not notice.is_deleted:
+                notice.set_text(f'로컬 검토본 재생 중단: {error}')
+            return
+        finally:
+            checking['value'] = False
+
+        notice.set_text('')
+        with content:
+            ui.label(f'회차 {schedule["run_count"]} · 연결된 검토본').classes('text-lg font-bold')
+            ui.label(f'YouTube ID · {info["youtube_id"]}').classes('text-sm break-all')
+            ui.video(source).props('controls playsinline').classes('w-full max-w-[270px] max-h-[460px] bg-black')
+            ui.button('검토본 닫기', on_click=dialog.close).props('flat').classes('min-h-[44px]')
+        dialog.open()
+
+    ui.button('연결된 검토본 재생', on_click=open_preview).props('flat color=teal').classes(
+        'min-h-[44px]').bind_enabled_from(checking, 'value', lambda value: not value)
+
+
 def render_review_acceptance(state, manager, schedule, refresh):
     expected = schedule_sha256(schedule)
     deferred = schedule.get('last_result') == 'private_review_deferred'

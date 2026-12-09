@@ -261,6 +261,32 @@ class OperatorPanelTests(IsolatedAsyncioTestCase):
         self.assertFalse(attached['enabled'])
         self.assertEqual(before, self.manager.filename.read_bytes())
 
+    async def test_attached_preview_rechecks_the_same_upload_before_registering_local_playback(self):
+        self.manager.record_private_review_copy(self.schedule['id'], str(self.video))
+        protected = [self.manager.filename, episode_path(self.episode['id']),
+                     google_budget._database_path(), openai_budget._database_path()]
+        before = [path.read_bytes() for path in protected]
+        media_source = Mock(return_value='/local-media/verified/review.mp4')
+        with self.client, ui.column() as root, patch.object(scheduling_tab, 'schedule_manager', self.manager), patch.object(
+                scheduling_tab, 'load_source_catalog', return_value=(object(), {})), patch.object(ui, 'timer'), patch.object(
+                scheduling_tab, 'media_sources', return_value=media_source):
+            scheduling_tab.render_scheduling_tab(self.state)
+            media_source.assert_not_called()
+            await self.click_and_wait('연결된 검토본 재생', 'open_preview')
+            media_source.assert_called_once_with(str(self.video))
+            self.assertIn('YouTube ID · private_test_12', self.text(root))
+            self.click('검토본 닫기')
+
+            # A coherent replacement report still cannot replace the already attached bytes.
+            replacement = b'another finished cut at the same path'
+            self.video.write_bytes(replacement)
+            report = json.loads(self.report.read_text())
+            self.report.write_text(json.dumps({**report, 'video_sha256': hashlib.sha256(replacement).hexdigest()}))
+            await self.click_and_wait('연결된 검토본 재생', 'open_preview')
+            media_source.assert_called_once()
+            self.assertIn('연결된 비공개 검토본의 경로·영상 해시·YouTube ID와 일치해야 합니다', self.text(root))
+        self.assertEqual(before, [path.read_bytes() for path in protected])
+
     def prepare_revision(self):
         self.state.load_saved_script(script().model_copy(update={'title': '직접 다듬은 대본'}))
         self.state.confirm_script_review()

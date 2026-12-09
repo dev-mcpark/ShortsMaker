@@ -14,6 +14,8 @@ A completed Veo-fit rejection of an article picked for that agent episode retain
 
 `scheduling_tab.py` displays private delivery, owner review and the cadence pause separately for an attached review copy. `scheduled_run_view.pending_review_label` keeps the episode panel and execution history consistent for the saved `script_review_pending` state.
 
+The attached-copy player in `review_continuation.py` uses `ScheduleManager.attached_video_info` before exposing local media. The read-only check reuses the upload and media verifier and checks the selected schedule before and after reading the files. Opening the player leaves the review decision, next slot and budget untouched.
+
 `episode_cut_review.py` verifies the two core Veo inputs for a new agent video or hybrid episode. It binds the approved originals and review notes to the episode, exact script and completed MP4. Publishing records the review. The scoped worker checks the live evidence before a new submission. `ProductionService` saves that verified snapshot with the confirmed private ID in the finished report. `ScheduleManager` and upload recovery check the frozen identity at first attachment, using the earlier live-evidence check for uploads made without a snapshot.
 
 `scheduled_script_history.py` checks the current revision file at workspace entry and scoped execution. Its explicit recovery operation recreates a missing Studio-managed copy from the current run's verified history at the same path. The operator panel exposes the action after a missing-file status read.

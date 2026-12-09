@@ -13,7 +13,7 @@ from shorts_maker.gui.components.common.media_preview import media_sources
 from shorts_maker.gui.components.common.source_access import load_source_catalog
 from shorts_maker.gui.components.operator_panel import render_operator_panel
 from shorts_maker.gui.components.review_continuation import (
-    render_archived_review_browser, render_review_acceptance, render_review_continuation,
+    render_archived_review_browser, render_attached_video_preview, render_review_acceptance, render_review_continuation,
 )
 from shorts_maker.gui.components.queue_host_panel import render_queue_host_panel
 from shorts_maker.gui.components.scheduled_run_view import STOP_GUIDANCE, pending_review_label
@@ -445,7 +445,11 @@ def render_scheduling_tab(
                                                            '비공개 영상 검토 완료 · RSS는 다음 예약에서 새 소재 탐색')
                                                 ui.label(message).classes(
                                                     'text-xs text-teal-300')
-                                            if review_path:
+                                            attached = schedule.get('last_youtube_id') and schedule.get('last_result') in {
+                                                'private_review_accepted', 'private_review_deferred', 'script_review_pending'}
+                                            if attached:
+                                                render_attached_video_preview(schedule_manager, schedule, media_source)
+                                            elif review_path:
                                                 with ui.dialog() as review_dialog, ui.card():
                                                     ui.label('최근 제작 영상').classes('text-lg font-medium')
                                                     ui.video(media_source(review_path)).classes('w-full max-w-[270px] max-h-[480px] bg-black')
