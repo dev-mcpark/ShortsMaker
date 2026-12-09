@@ -13,6 +13,7 @@ from nicegui.client import Client
 from nicegui.page import page
 
 from shorts_maker.gui import runtime_info
+from shorts_maker.gui.state import AppState, SessionManager
 
 
 class RuntimeIdentityTests(TestCase):
@@ -77,6 +78,27 @@ class RuntimeUiTests(IsolatedAsyncioTestCase):
 
     def text(self, root):
         return '\n'.join(getattr(e, 'text', '') for e in root.descendants())
+
+    async def test_restart_check_counts_retained_sessions_without_revealing_or_changing_inputs(self):
+        active = AppState(youtube_upload_in_progress=True)
+        retained = AppState(script_editor_drafts={'old': 'private draft'}, openai_key='private-api-key')
+        preparing = AppState(narration_preparing=True)
+        root, _ = self.render()
+        check = next(button for button in root.descendants() if getattr(button, 'text', '') == '재시작 전 작업 확인')
+        handler = next(listener.handler for listener in check._event_listeners.values() if listener.type == 'click')
+        with self.client, patch.object(SessionManager, '_sessions', {
+                'uploading': active, 'older-window': retained, 'active-narration': preparing, 'empty': AppState()}):
+            handler(None)
+            self.assertIn('진행 중인 작업이 있는 세션 2개', self.text(root))
+            self.assertIn('열린 제작 작업·초안이 있는 세션 1개', self.text(root))
+            self.assertNotIn('private', self.text(root))
+            self.assertEqual(retained.script_editor_drafts, {'old': 'private draft'})
+            active.youtube_upload_in_progress = preparing.narration_preparing = False
+            retained.script_editor_drafts.clear()
+            handler(None)
+            self.assertIn('진행 중인 작업이 있는 세션 0개', self.text(root))
+            self.assertIn('열린 제작 작업·초안이 있는 세션 0개', self.text(root))
+            self.assertNotIn('세션 2개', self.text(root))
 
     async def test_explicit_compare_reports_equal_changed_and_unknown_without_mutating_startup(self):
         root, compare = self.render();before = dict(runtime_info._startup)

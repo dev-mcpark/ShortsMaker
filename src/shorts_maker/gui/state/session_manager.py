@@ -13,6 +13,17 @@ class SessionManager:
     _sessions: dict[str, AppState] = {}
 
     @classmethod
+    def restart_activity(cls) -> tuple[int, int]:
+        """Count server-side activity and open work without exposing session contents."""
+        active, open_work = 0, 0
+        for state in cls._sessions.values():
+            active += bool(state.is_busy or state.narration_preparing or state.rss_preview.get('loading'))
+            open_work += any((state.script is not None, state.has_planning_input(), state.script_editor_drafts,
+                              state.first_frame_drafts, state.publishing_drafts, state.operating_scope,
+                              state.manual_script_id, state.prepared_narration_manifest, state.final_video_path))
+        return active, open_work
+
+    @classmethod
     def apply_api_settings(cls, state: AppState) -> None:
         changed = ((bool(state.openai_key) and state.openai_key != settings.openai_api_key)
                    or (bool(state.gcp_project) and state.gcp_project != settings.gcp_project_id))

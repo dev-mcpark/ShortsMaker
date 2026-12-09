@@ -8,6 +8,8 @@ import subprocess
 
 from nicegui import run, ui
 
+from shorts_maker.gui.state.session_manager import SessionManager
+
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[1]
 _startup = None
@@ -90,4 +92,18 @@ def render_runtime_info():
 
         ui.button('현재 저장 코드와 비교', on_click=compare).props('outline').classes('min-h-[44px]').bind_enabled_from(
             loading, 'value', lambda value: not value)
+
+        activity = ui.label().classes('text-sm text-amber-200 break-words').props('role=status')
+        ui.label('Studio 서버가 기억하는 작업과 초안을 집계합니다. 저장한 초안이 열려 있어도 포함됩니다. '
+                 '재시작 전 각 창의 입력을 저장하고 실제 제작·업로드가 끝났는지 확인하세요.').classes('text-xs text-slate-400')
+
+        def inspect_restart_activity():
+            if view.is_deleted:
+                return
+            active, open_work = SessionManager.restart_activity()
+            when = datetime.now().astimezone().strftime('%H:%M:%S %Z')
+            activity.text = (f'{when} 확인 · 진행 중인 작업이 있는 세션 {active}개 · '
+                             f'열린 제작 작업·초안이 있는 세션 {open_work}개')
+
+        ui.button('재시작 전 작업 확인', on_click=inspect_restart_activity).props('outline').classes('min-h-[44px]')
     return compare
