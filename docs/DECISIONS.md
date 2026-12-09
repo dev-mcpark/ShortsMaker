@@ -1378,6 +1378,8 @@ An explicit Studio action fills only empty manual scene slots from the current s
 
 Write the existing scoped worker's episode ID with each new provider reservation. Keep old rows untagged and show them as reconciliation candidates alongside matching and other-episode rows. Export the read-only request snapshot for comparison with the provider's usage report. Continue charging the budget guard conservatively for all rows after the baseline. A matching local ID does not prove billed usage, and no balance is released by exporting the evidence.
 
+2026-12-09 update. Expose the same reservation export in an archived review dialog. Read the exact selected run digest before and after the ledger read. For an archived episode, use explicit episode tags on requests outside its starting baseline. A calendar day, source URL, or later reservation is insufficient attribution. Indicate that older untagged spend needs separate reconciliation. This view has no effect on balances or editorial verdicts.
+
 ## 2026-12-07 — Preserve approved Veo provenance when trimming in Studio
 
 Retain the exact segment digest and selected range when Studio locally cuts a reviewed native Veo original tied to a saved request. Bind the segment to the original bytes, the approved first frame and the exact script and scene. For a manual input in a core scene, accept either the byte-identical approved original or a Studio segment verified against that original and the production report. The editor still records muted whole-cut observations for the actual render. Stills, arbitrary substitutes and changed or excluded originals cannot provide the required Veo evidence.

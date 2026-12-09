@@ -1,6 +1,7 @@
 """Inspect a scheduled review and attach an existing verified private upload from Studio."""
 
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 
 from nicegui import run, ui
@@ -14,7 +15,7 @@ from shorts_maker.gui.components.scheduled_run_view import STOP_GUIDANCE, pendin
 from shorts_maker.gui.components.work_drafts_panel import render_episode_writer_draft
 from shorts_maker.gui.components.youtube_connection_panel import render_youtube_connection_panel
 from shorts_maker.services.episode_script_review import retain_episode_script_review
-from shorts_maker.services.operating_budget import load_episode
+from shorts_maker.services.operating_budget import episode_reservation_snapshot, load_episode
 from shorts_maker.services.operating_status import (
     episode_source_url, operator_status, rejected_episode_source_urls, schedule_sha256,
 )
@@ -462,7 +463,7 @@ def render_operator_panel(state, manager, schedule, on_attached, *, open_budget=
             ui.label(f'Google 회차 누적 예약 ₩{budget["google_new_reserved_krw"]:,} · 전체 상한까지 여유 ₩{budget["google_remaining_krw"]:,}').classes('text-xs text-teal-200')
             ui.label(f'OpenAI 회차 누적 예약 ${budget["openai_new_reserved_usd"]:.6f} · 전체 상한까지 여유 ${budget["openai_remaining_usd"]:.6f}').classes('text-xs text-teal-200')
         if schedule.get('review_operator') == 'agent' and schedule.get('last_episode_id'):
-            render_episode_reservation_panel(manager, schedule)
+            render_episode_reservation_panel(partial(episode_reservation_snapshot, manager, schedule))
         ui.label('전체 회차 여유는 새 지출 허가가 아닙니다. 월 잔액과 별도 비교·검증 범위 중 더 작은 한도 및 소진된 호출 횟수를 함께 적용합니다.').classes('text-xs text-slate-400')
         ui.label('기획은 실제 제작 대기 회차에서만 별도로 시작합니다. 회차를 앞당기거나 미디어를 자동 제작하지 않습니다.').classes('text-xs text-slate-400')
 

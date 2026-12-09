@@ -100,6 +100,22 @@ def episode_reservation_snapshot(manager, expected_schedule: dict) -> dict:
     if manager.get_schedule(schedule_id) != expected_schedule or expected_schedule.get('review_operator') != 'agent':
         raise ValueError('현재 회차가 바뀌었습니다. 예약 화면을 다시 확인하세요.')
     record = load_episode(expected_schedule.get('last_episode_id'), expected_schedule)
+    snapshot = _reservation_snapshot(record)
+    if manager.get_schedule(schedule_id) != expected_schedule:
+        raise ValueError('조회 중 현재 회차가 바뀌었습니다. 예약 화면을 다시 확인하세요.')
+    return snapshot
+
+
+def archived_episode_reservation_snapshot(manager, schedule_id: str, run_count: int, *, expected_run_sha256: str) -> dict:
+    """Use tagged requests only. The conservative active-run delta grows after archival."""
+    run = manager.archived_review_record(schedule_id, run_count, expected_run_sha256=expected_run_sha256)
+    record = load_episode(run.get('last_episode_id'), {'id': schedule_id, 'run_count': run_count})
+    snapshot = _reservation_snapshot(record, tagged_only=True)
+    manager.archived_review_record(schedule_id, run_count, expected_run_sha256=expected_run_sha256)
+    return snapshot
+
+
+def _reservation_snapshot(record: dict, *, tagged_only: bool = False) -> dict:
     summary, requests = {}, []
     for provider, service, amount_column, status_column, zone in (
         ('google', google_budget, 'reserved_krw', 'status', GOOGLE_BUDGET_TIMEZONE),
@@ -118,6 +134,8 @@ def episode_reservation_snapshot(manager, expected_schedule: dict) -> dict:
         grouped = defaultdict(lambda: {'requests': 0, 'reserved': 0})
         for request_id, fields in _after_baseline(record, provider, records).items():
             period, model, status, amount, created, episode_id, source = fields
+            if tagged_only and episode_id != record['id']:
+                continue
             if (not isinstance(period, str) or not re.fullmatch(r'\d{4}-(?:0[1-9]|1[0-2])', period)
                     or not isinstance(model, str) or not model
                     or (provider == 'google' and (not isinstance(status, str) or not status))
@@ -147,8 +165,6 @@ def episode_reservation_snapshot(manager, expected_schedule: dict) -> dict:
             {'period': period, 'day': day, 'model': model, 'status': status, **amounts}
             for (period, day, model, status), amounts in sorted(grouped.items())
         ]
-    if manager.get_schedule(schedule_id) != expected_schedule:
-        raise ValueError('조회 중 현재 회차가 바뀌었습니다. 예약 화면을 다시 확인하세요.')
     return {'summary': summary, 'requests': requests, 'episode_id': record['id'],
             'observed_at_utc': datetime.now(timezone.utc).isoformat()}
 

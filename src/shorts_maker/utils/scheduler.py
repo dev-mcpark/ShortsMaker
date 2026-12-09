@@ -694,9 +694,13 @@ class ScheduleManager:
         return index, run
 
     def archived_video_info(self, schedule_id: str, run_count: int, *, expected_run_sha256: str) -> Dict[str, str]:
-        _, run = self._archived_review(self.get_schedule(schedule_id), run_count, expected_run_sha256)
+        run = self.archived_review_record(schedule_id, run_count, expected_run_sha256=expected_run_sha256)
         video, video_hash, video_id = self._verified_review_media(run, run['last_video_path'])
         return {'video_path': str(video), 'video_sha256': video_hash, 'youtube_id': video_id}
+
+    def archived_review_record(self, schedule_id: str, run_count: int, *, expected_run_sha256: str) -> dict:
+        _, run = self._archived_review(self.get_schedule(schedule_id), run_count, expected_run_sha256)
+        return run
 
     def accept_archived_video(self, schedule_id: str, run_count: int, *, expected_run_sha256: str) -> Dict[str, Any]:
         """Record owner acceptance on the retained run alone."""

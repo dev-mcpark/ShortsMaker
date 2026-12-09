@@ -5,7 +5,7 @@ import sqlite3
 from nicegui import run, ui
 
 from shorts_maker.gui.components.common.safe_ui import safe_refresh
-from shorts_maker.services.operating_budget import episode_reservation_csv, episode_reservation_snapshot
+from shorts_maker.services.operating_budget import episode_reservation_csv
 
 
 GOOGLE_STATUS = {
@@ -21,7 +21,7 @@ GOOGLE_STATUS = {
 }
 
 
-def render_episode_reservation_panel(manager, schedule):
+def render_episode_reservation_panel(read_snapshot, *, archived: bool = False):
     snapshot = None
     error = ''
     loading = {'value': False}
@@ -37,7 +37,7 @@ def render_episode_reservation_panel(manager, schedule):
                 ui.label(name).classes('text-xs font-semibold text-slate-200')
                 rows = snapshot['summary'][provider]
                 if not rows:
-                    ui.label('기준 이후 새 예약 없음').classes('text-xs text-slate-400')
+                    ui.label('이 회차로 귀속이 기록된 예약 없음' if archived else '기준 이후 새 예약 없음').classes('text-xs text-slate-400')
                 for row in rows:
                     amount = (f'₩{row["reserved"]:,}' if provider == 'google'
                               else f'${row["reserved"] / 1_000_000:.6f}')
@@ -61,7 +61,7 @@ def render_episode_reservation_panel(manager, schedule):
         loading['value'] = True
         safe_refresh(details)
         try:
-            snapshot = await run.io_bound(episode_reservation_snapshot, manager, schedule)
+            snapshot = await run.io_bound(read_snapshot)
         except (OSError, sqlite3.Error, ValueError, RuntimeError) as failure:
             error = f'예약 내역 확인 필요 · {failure}'
         finally:
@@ -70,11 +70,14 @@ def render_episode_reservation_panel(manager, schedule):
                 safe_refresh(details)
 
     with ui.expansion('회차 예약 내역', icon='list_alt').classes('w-full min-w-0') as view:
-        ui.label('이 회차가 시작된 뒤 장부에 추가된 요청입니다. 날짜는 공급자별 시간대로 환산한 예약일입니다. '
-                 '다른 앱 작업의 예약도 포함될 수 있습니다. 실제 사용일과 청구액은 공급자 보고서에서 확인하세요.').classes(
-                     'text-xs text-slate-400')
-        ui.label('CSV의 귀속 값은 이 회차(this_episode), 다른 회차(other_episode), 미기록(unattributed)입니다. '
-                 '요청 ID는 앱 장부 번호입니다.').classes('text-xs text-slate-400')
+        if archived:
+            ui.label('장부에서 이 회차에 귀속된 요청만 조회합니다. 귀속이 기록되지 않은 예전 요청의 비용은 공급자 보고서와 별도로 대조하세요.').classes(
+                'text-xs text-slate-400')
+        else:
+            ui.label('이 회차가 시작된 뒤 장부에 추가된 요청입니다. 다른 앱 작업의 예약도 포함될 수 있습니다.').classes('text-xs text-slate-400')
+            ui.label('CSV의 귀속 값은 이 회차(this_episode), 다른 회차(other_episode), 미기록(unattributed)입니다.').classes('text-xs text-slate-400')
+        ui.label('날짜는 공급자별 시간대의 예약일이며 요청 ID는 앱 장부 번호입니다. 실제 사용일과 청구액은 공급자 보고서에서 확인하세요.').classes(
+            'text-xs text-slate-400')
         ui.button('예약 내역 조회', on_click=refresh).props('flat icon=refresh').classes(
             'min-h-[44px]').bind_enabled_from(loading, 'value', lambda value: not value)
         details()

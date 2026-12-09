@@ -1,11 +1,14 @@
 """Explicit owner decisions for the attached review copy and cadence."""
 import asyncio
+from functools import partial
 from pathlib import Path
 
 from nicegui import ui
 
 from shorts_maker.gui.components.common.media_preview import media_sources
 from shorts_maker.gui.components.common.safe_ui import safe_notify
+from shorts_maker.gui.components.episode_reservation_panel import render_episode_reservation_panel
+from shorts_maker.services.operating_budget import archived_episode_reservation_snapshot
 from shorts_maker.services.operating_status import schedule_sha256
 from shorts_maker.utils.scheduler import INTERVAL_WEEKS
 
@@ -156,6 +159,9 @@ def render_archived_review_browser(state, manager, runs, refresh):
                 receipt = run.get('review_continuation')
                 if isinstance(receipt, dict) and isinstance(receipt.get('note'), str):
                     ui.label(f'당시 검토 메모 · {receipt["note"]}').classes('text-sm break-words')
+                if run.get('last_episode_id'):
+                    render_episode_reservation_panel(partial(archived_episode_reservation_snapshot,
+                        manager, *identity, expected_run_sha256=expected), archived=True)
                 if deferred:
                     ui.label('채택하면 지난 회차에만 게시 후보로 기록합니다. 공개는 YouTube Studio에서 결정합니다.').classes('text-sm')
                 error_label = ui.label().classes('text-sm text-amber-200 break-words').props('role=alert')

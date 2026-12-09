@@ -1,7 +1,9 @@
 """Review deferral keeps cadence, outputs and budgets without inventing adoption."""
 import asyncio
+import csv
 import hashlib
 import json
+import os
 import tempfile
 import subprocess
 import sqlite3
@@ -19,7 +21,7 @@ from shorts_maker.gui.components.review_continuation import (
     render_archived_review_browser, render_review_acceptance, render_review_continuation,
 )
 from shorts_maker.gui.state.app_state import AppState
-from shorts_maker.services import google_budget,openai_budget
+from shorts_maker.services import google_budget,openai_budget,operating_budget
 from shorts_maker.services.operating_budget import begin_episode,episode_path
 from shorts_maker.services.operating_status import schedule_sha256
 from shorts_maker.services.production_service import script_sha256
@@ -130,9 +132,16 @@ class ReviewContinuationTests(unittest.TestCase):
             self.manager.accept_archived_video(sid, 1, expected_run_sha256=schedule_sha256(modified))
 
     def test_native_archived_review_preview_cancel_and_confirm_keep_the_current_workspace(self):
+        with patch.dict(os.environ, {'SHORTSMAKER_EPISODE_ID': self.episode.stem}):
+            historical = openai_budget.reserve_openai_speech('tts-1', '가' * 200)
         self.archive_review()
+        with patch.dict(os.environ, {'SHORTSMAKER_EPISODE_ID': 'b' * 32}):
+            openai_budget.reserve_openai_speech('tts-1', '가' * 400)
+        with patch.dict(os.environ, {'SHORTSMAKER_EPISODE_ID': ''}):
+            openai_budget.reserve_openai_speech('tts-1', '가' * 600)
         sid = self.schedule['id']
         before = self.manager.get_schedule(sid)
+        ledger_before = openai_budget._database_path().read_bytes()
 
         async def exercise():
             refresh = Mock()
@@ -162,6 +171,15 @@ class ReviewContinuationTests(unittest.TestCase):
                         select_run()
                         await click('선택한 지난 회차 검토본 보기')
                         self.assertTrue(any(isinstance(e, ui.video) for e in root.descendants()))
+                        await click('예약 내역 조회')
+                        with patch('nicegui.ui.download.content') as download:
+                            await click('비용 대조용 요청 CSV 내려받기')
+                        blob, filename = download.call_args.args
+                        self.assertEqual(filename, f'episode-reservations-{self.episode.stem}.csv')
+                        rows = list(csv.DictReader(blob.decode('utf-8-sig').splitlines()))
+                        self.assertEqual([(row['local_request_id'], row['scope'], row['reserved_amount'])
+                                          for row in rows], [(historical, 'this_episode', '0.003000')])
+                        self.assertEqual(openai_budget._database_path().read_bytes(), ledger_before)
                         self.assertEqual(self.manager.get_schedule(sid), before)
                         await click('닫기')
                         await click('지난 회차 완성본 채택')
@@ -183,6 +201,26 @@ class ReviewContinuationTests(unittest.TestCase):
                         client.delete()
 
         asyncio.run(exercise())
+
+    def test_archived_reservations_do_not_infer_cost_from_legacy_rows_or_return_a_stale_run(self):
+        with patch.dict(os.environ, {'SHORTSMAKER_EPISODE_ID': ''}):
+            openai_budget.reserve_openai_speech('tts-1', '가' * 200, source_url=script().source_url)
+        run = self.archive_review()
+        expected = schedule_sha256(run)
+        sid = self.schedule['id']
+        read = operating_budget.archived_episode_reservation_snapshot
+        self.assertEqual(read(self.manager, sid, 1, expected_run_sha256=expected)['requests'], [])
+
+        original = operating_budget._reservation_snapshot
+
+        def change_archive(*args, **kwargs):
+            result = original(*args, **kwargs)
+            self.manager.accept_archived_video(sid, 1, expected_run_sha256=expected)
+            return result
+
+        with patch.object(operating_budget, '_reservation_snapshot', side_effect=change_archive):
+            with self.assertRaisesRegex(ValueError, '이전 회차 기록이 변경'):
+                read(self.manager, sid, 1, expected_run_sha256=expected)
 
     def test_resume_preserves_attachment_episode_budget_anchor_and_restart_trigger(self):
         paths=[self.video,self.report,self.episode,google_budget._database_path(),openai_budget._database_path()]
