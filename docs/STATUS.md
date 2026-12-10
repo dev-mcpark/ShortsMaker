@@ -1,6 +1,6 @@
 # Current status
 
-Updated: 2026-12-10. This file owns the active milestone and known limits. Code and tests remain the final evidence.
+Updated: 2026-12-11. This file owns the active milestone and known limits. Code and tests remain the final evidence.
 
 ## Goal and milestones
 
@@ -46,6 +46,8 @@ The November 18 slot produced the Namdaemun review copy, which the owner publish
 | 5. Sustainable publishing and iterative development | First scheduled copy needs improvement after owner review; chat-model comparison/access and billed allocation open; no accepted recurring series | Meet the initial product and operational acceptance above: a usable deployed app and three consecutive accepted private-upload cycles within approved budgets, with evidence-based improvements, verification, and shared handoff after each cycle. Code repairs are allowed and tracked. Continue recurring operations after setup validation. |
 
 ## Current evidence and limits
+
+- **2026-12-11 validate the owner-approved standalone Donhwamun cut before production.** One Terra review of the saved script reserved OpenAI $0.029663 and scored 65. The primary source supports the sequence of removing tiles and surveying the structure, but the script presented that sequence as an explicit causal statement and mentioned new tiles that the provided excerpt did not support. The initial request and verdict are retained. A local correction reframes the hook around what happens after the roof tiles are removed, separates observations from planned work and omits the unsupported claims. Its revalidation and narration quote puts the cumulative reserve at $0.066198, beyond the original $0.05 and one-call authorization. It remains an unapplied draft. Google reserved ₩0; no Veo, paid narration, render or upload ran. The December 16 schedule and December 9 failure record remain unchanged. [Local verdict](../outputs/evaluation/donhwamun_manual_20261211/validation_result.json) · [Continuation quote](../outputs/evaluation/donhwamun_manual_20261211/continuation_preflight.json).
 
 - **2026-12-10 prevent soundtrack selection from stopping scheduled script review.** Reproduced the music-catalog precheck blocking a queued agent episode before its script worker. The worker now uses the existing zero-BGM planning option and asks for a supported editorial mood independent of track availability. The edited footage still uses its own selected audio settings. Used both Jamsil script reviews to clarify the writer brief for distinct recurring people, source-supported landmarks and core Veo shots that show the actual narrated result. Verified the stopped-before-writer regression, the scoped path, the installed SDK's scripted response through writer and validator, and 885 offline tests. The running Studio launches the existing planning command in a fresh project process for the next eligible episode. No real generation or upload was used to verify this change. The December 16 host registration and the active 10:10 KST Codex check were verified locally. A clock entry and a configured check do not establish that production will finish.
 
