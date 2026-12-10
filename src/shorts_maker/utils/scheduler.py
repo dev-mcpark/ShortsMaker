@@ -1049,7 +1049,7 @@ class ScheduleManager:
                 })
                 self.logger.warning("Scheduled pipeline paused: %s", reason)
                 return
-            if not BGMManager().has_documented_track():
+            if not operator and not BGMManager().has_documented_track():
                 self.update_schedule(schedule['id'], {
                     'last_run': datetime.now().isoformat(),
                     'run_count': run_count,
@@ -1068,7 +1068,9 @@ class ScheduleManager:
                 )
                 preferred_max_scenes = max_fitting or ScriptPlanner.MIN_SCENES
             rejected_sources = rejected_episode_source_urls(schedule) if operator else ()
-            service = ProductionService(mode=mode, preferred_max_scenes=preferred_max_scenes,
+            # The operator child only returns a script. The later edit checks its own audio choices.
+            service = ProductionService(mode=mode, editor_options={'bgm_volume': 0.0} if operator else None,
+                                        preferred_max_scenes=preferred_max_scenes,
                                         excluded_rss_urls=rejected_sources)
 
             # Persist the pause before the first paid call; a killed process cannot save a final result.

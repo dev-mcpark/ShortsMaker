@@ -12,6 +12,8 @@
 
 `ScheduleManager` records a confirmed pre-scoring RSS read failure on the same waiting agent episode. `operating_status.py` exposes the reason, and `operator_panel.py` offers the existing source picker and budget-checked planning confirmation to resume.
 
+The agent planning child uses the existing zero-BGM setting while generating a script. `ProductionService.generate_script` then gives `ScriptPlanner` the full editorial mood list without preflighting a track. The returned mood still passes the existing schema check. `script_planner.py` asks for distinct visual anchors for recurring people and checks that the two core Veo shots reach the source-backed question and result. The later editor checks its own saved audio choices and documented music.
+
 A completed Veo-fit rejection of an article picked for that agent episode retains the rejected URL in the episode-bound schedule history and returns the same run to source selection. `pending_planning_source` rejects another direct submission of that URL and the scoped planner filters it from RSS before scoring. Studio explains the exclusion, requires another selection or an explicit switch to RSS, and uses the existing locked source write and budget confirmation. Unknown responses keep their original stop path.
 
 `ScriptPlanner.plan_content` reports `ARTICLE_SOURCE_UNAVAILABLE` for missing or short direct article text before analysis. For an explicit source bound to the current agent run, `ScheduleManager` uses the existing pending source state with a distinct reason. Studio shows it separately from RSS and Veo-fit failures. The source remains eligible for explicit retry or replacement in the same episode.

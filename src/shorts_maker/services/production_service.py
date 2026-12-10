@@ -639,7 +639,8 @@ class ProductionService:
                 self._update_progress(ProductionPhase.FAILED, 0, "사용자에 의해 취소됨")
                 return None, None
 
-            auto_music = (self.editor_options.get("bgm_volume", 0.2) > 0
+            bgm_volume = self.editor_options.get("bgm_volume", 0.2)
+            auto_music = (bgm_volume > 0
                           and not self.editor_options.get("bgm_track")
                           and self.editor_options.get("bgm_mood") in (None, "", "auto"))
             available_moods = list(ScriptPlanner.SUPPORTED_MOODS)
@@ -649,11 +650,12 @@ class ProductionService:
                                    if manager.get_bgm_path(mood)]
                 if not available_moods:
                     raise ValueError("BGM_SELECTION_REQUIRED: 자동 분위기에 맞는 사용 권한이 기록된 BGM이 없습니다")
-            elif self.editor_options.get("bgm_volume", 0.2) > 0:
+            elif bgm_volume > 0:
                 self._get_editor().preflight_music(None)
 
             planner = self._get_planner()
             planner.allowed_moods = available_moods
+            planner.music_brief_only = bgm_volume == 0
 
             self._update_progress(ProductionPhase.PLANNING, 30, "RSS 피드 스캔 중...")
 

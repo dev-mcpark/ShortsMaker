@@ -327,12 +327,21 @@ class ProductionGateTests(unittest.TestCase):
             automatic_mood._planner.plan_content.return_value = (script, None)
             self.assertEqual(asyncio.run(automatic_mood.generate_script())[0].mood, "sci-fi")
             self.assertEqual(automatic_mood._planner.allowed_moods, ["sci-fi"])
+            self.assertFalse(automatic_mood._planner.music_brief_only)
 
             exact_track = ProductionService(editor_options={"bgm_track": track.name})
             exact_track._editor = SimpleNamespace(preflight_music=Mock(return_value=str(track)))
             exact_track._planner = SimpleNamespace(plan_content=AsyncMock(return_value=(script, None)))
             self.assertEqual(asyncio.run(exact_track.generate_script())[0].mood, "sci-fi")
             self.assertEqual(exact_track._planner.allowed_moods, list(ScriptPlanner.SUPPORTED_MOODS))
+
+            muted_planning = ProductionService(editor_options={"bgm_volume": 0.0})
+            muted_planning._planner = SimpleNamespace(plan_content=AsyncMock(return_value=(script, None)))
+            with patch('shorts_maker.services.production_service.BGMManager',
+                       side_effect=AssertionError('Planning should not read the music catalog')):
+                self.assertEqual(asyncio.run(muted_planning.generate_script())[0], script)
+            self.assertTrue(muted_planning._planner.music_brief_only)
+            self.assertIn('emotional', muted_planning._planner.allowed_moods)
 
     def test_sci_fi_music_prefers_documented_futuristic_track(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(settings, "bgm_dir", Path(directory)):

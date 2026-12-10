@@ -1413,3 +1413,7 @@ When all current scene numbers have connected clips and the selected narration s
 ## 2026-11-27 — Bind scoped uploads to the reviewed cut
 
 Carry the verified video digest from Publishing in each new scoped upload request. Require it before dispatch and compare it with the report and current video before claiming submission. If the video or report changes while the request is in progress, preserve the existing pending marker and leave the new report without the returned ID. For recovery, a digest in the request must match the verified stored video. Earlier completed records remain readable using their original checks.
+
+## 2026-12-10 — Separate scheduled script review from soundtrack selection
+
+The December 9 slot reached the script writer, but its available soundtrack moods narrowed the draft to choices that did not fit the story. The episode planning child produces a script only and can use the existing zero-BGM option during that step. Treat its mood as editorial metadata from the supported list, keep the schema check, and let the later edit resolve the actual documented track or an explicit zero-volume choice. This does not convert a failed or incomplete draft into an approved script.

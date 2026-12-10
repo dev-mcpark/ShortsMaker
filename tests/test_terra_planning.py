@@ -41,7 +41,7 @@ class TerraPlanningTests(unittest.TestCase):
         source = 'The completed depot has a water tank beneath its bus parking floor.'
         script = ShortsScript(
             title='차고지 아래에는 무엇이 있을까요?', description='출처에 근거한 개념 모형',
-            tags=['도시'], mood='sci-fi', style='concept model',
+            tags=['도시'], mood='emotional', style='concept model',
             source_name='Source', source_url='https://example.com/depot', generation_mode='video',
             scenes=[dict(scene_number=n, script_text='차고지 아래에 저류조가 있습니다.',
                          visual_description='Same blue bus above a cutaway water tank.',
@@ -88,7 +88,9 @@ class TerraPlanningTests(unittest.TestCase):
                 self.assertTrue((await analyzer.analyze_content(article)).story_fit)
                 planner = object.__new__(ScriptPlanner)
                 planner.client, planner.logger = client, Mock()
-                planner.generation_mode, planner.allowed_moods = 'video', ['sci-fi']
+                planner.generation_mode = 'video'
+                planner.allowed_moods = list(ScriptPlanner.SUPPORTED_MOODS)
+                planner.music_brief_only = True
                 planner.preferred_max_scenes = 5
                 result = await planner._write_script(dict(title=script.title, content=source,
                                                          url=script.source_url, source='Source', category='City_Life'))
@@ -106,6 +108,10 @@ class TerraPlanningTests(unittest.TestCase):
         writer_prompt = requests[1]['messages'][0]['content']
         self.assertIn('Visible proof', writer_prompt)
         self.assertIn('Continuity anchors', writer_prompt)
+        self.assertIn('Give different recurring people distinct visual anchors', writer_prompt)
+        self.assertIn('The answer shot must reach the actual result', writer_prompt)
+        self.assertIn('No track is being chosen for this draft', writer_prompt)
+        self.assertNotIn('set mood to null', writer_prompt)
         self.assertIn('Do not list cabin, capacity, route and fare', writer_prompt)
         self.assertIn('aim for no more than 5 scenes', writer_prompt)
         self.assertIn('distinct later Veo shot', writer_prompt)

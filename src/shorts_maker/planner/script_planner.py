@@ -57,6 +57,7 @@ class ScriptPlanner:
     MAX_SCENES = 7
     preferred_max_scenes: int | None = None
     excluded_rss_urls: tuple[str, ...] = ()
+    music_brief_only = False
     MIN_ARTICLE_WORDS = 100
     SUPPORTED_MOODS = (
         'suspense', 'sci-fi', 'corporate', 'emotional',
@@ -677,6 +678,12 @@ class ScriptPlanner:
             self.logger.info(f"♻️ Rewriting based on feedback: {feedback}")
 
         mood_list_str = ', '.join(self.allowed_moods)
+        if self.music_brief_only:
+            mood_instruction = (f'Choose the closest story tone from [{mood_list_str}] as editorial metadata. '
+                                'No track is being chosen for this draft. Return a listed mood even when narration stands alone.')
+        else:
+            mood_instruction = (f'Choose a fitting mood from [{mood_list_str}]. If none fits this story, set mood to null; '
+                                'never force an unsuitable music bed just because it is available.')
         style = "The Info Curator"
 
         # Enhanced information 및 Deep Analysis를 프롬프트에 포함
@@ -737,6 +744,7 @@ class ScriptPlanner:
         - **Visible proof:** Name the specific narrated claim, the visible objects that prove it, their relative positions, and the framing that keeps that evidence readable. Detail should explain the narration, not add decorative objects or unsupported facts. Put this evidence in visual_description, not in a promised later overlay.
         - **Absence claims:** Explicitly name EACH absent object mentioned in that scene's narration and frame its complete possible location at the correct height. For example, "no driver station" or an empty floor does not explicitly establish "no steering wheel"; show the full front cabin volume and state both absences when both are narrated. Do not stage a removal to prove an existing absence.
         - **Continuity anchors:** Choose a compact, source-compatible description for each recurring subject and repeat its exact appearance words in every relevant visual_description: shape, color, materials, key layout, and people/counts where supported. Keep place, period, scale and explanatory style coherent. Unspecified appearance may be visibly conceptual, never asserted as the real design. Do not change identity or invent geography between shots; explicitly identify a genuine change or separate place when needed.
+        - Give different recurring people distinct visual anchors in a conceptual reconstruction, such as different coat colors or silhouettes. Repeat the same anchor in each shot, including close-ups. When location matters to the action, keep a source-supported landmark and the subject in the same composition.
         - **People versus equipment:** A missing seat or control does not mean an empty vehicle. When narration specifies a sourced accompanying-person count, show that count inside the vehicle as an explicitly conceptual placeholder without claiming the actual crew position, uniform, controls or behavior. Keep that count consistent across relevant cabin views; do not append "no people" to them. Role-only narration may use contextual footage, but a numerical count still needs visible evidence.
         - **Shot progression:** Change framing to reveal the next needed fact: establish the setting, show the relevant detail or relationship, then its source-supported meaning. Avoid a sequence of interchangeable exterior shots or camera moves with no new evidence. For motion_instruction specify one feasible action or camera movement, what must remain visible, and its final state; preserve the reviewed first frame's objects and layout instead of redescribing them.
         - When narration explains a spatial or causal relationship, show its parts and their connection with shapes, placement, or change in the generated visual itself. A mood shot, labels naming the parts, or a diagram promised for later editing do not supply this proof. Put the visible proof before camera and style details.
@@ -755,6 +763,12 @@ class ScriptPlanner:
         else:
             visual_instruction = """
             **IMAGE:** Use visual_mode "image" throughout. Describe a single static, specific 9:16 composition with subject, setting, and lighting. Prefer explanatory diagrams when exact relationships matter more than photorealism.
+            """
+
+        veo_review_instruction = ""
+        if self.generation_mode in ("video", "hybrid"):
+            veo_review_instruction = """
+            **Check the two core shots before returning:** The opening should show the unresolved choice or physical change, so the question is clear from the image or movement. The answer shot must reach the actual result claimed in the narration, not a preceding step. If the source does not explain a crucial step, narrow the question to a result it documents instead of filling in the missing action. Check both shots as silent clips before completing the remaining scenes.
             """
 
         feedback_instruction = ""
@@ -808,12 +822,12 @@ class ScriptPlanner:
 
         {visual_truth_instruction}
         {visual_instruction}
+        {veo_review_instruction}
 
         - Write visual_description and motion_instruction in concise English. Write title, description, and script_text in Korean.
         - If realistic AI reconstruction is proposed, identify it as a reconstruction in the description. The upload disclosure choice remains a human review step.
 
-        **Mood:** Choose a fitting mood from [{mood_list_str}]. If none fits this story, set mood to null;
-        never force an unsuitable music bed just because it is available.
+        **Mood:** {mood_instruction}
         **Music direction:** Write one short Korean sentence for an editor choosing stock BGM.
         Describe the story's emotional arc, how strong the beat should feel under narration,
         and one mood to avoid. This is a review brief, not a claim that any track is approved.

@@ -605,13 +605,15 @@ class OperatingHandoffTests(unittest.TestCase):
                 settings, 'max_visual_cost_usd', 1.5), patch.dict(
                 os.environ, {'SHORTSMAKER_EPISODE_ID': record['id']}), patch(
                 'shorts_maker.uploader.youtube_uploader.YouTubeUploader.get_authenticated_service'), patch(
-                'shorts_maker.utils.bgm_manager.BGMManager.has_documented_track', return_value=True), patch(
+                'shorts_maker.utils.bgm_manager.BGMManager.has_documented_track', return_value=False) as music, patch(
                 'shorts_maker.services.production_service.ProductionService') as service:
             service.return_value.full_pipeline = AsyncMock(return_value=ProductionResult(success=False))
             room = scheduled_planning.planning_preflight(self.manager, expected)
             self.assertEqual(room['max_fully_new_scenes'], 5)
             asyncio.run(self.manager._execute_pipeline(expected, operator=True))
-            service.assert_called_once_with(mode='video', preferred_max_scenes=5, excluded_rss_urls=())
+            service.assert_called_once_with(mode='video', editor_options={'bgm_volume': 0.0},
+                                            preferred_max_scenes=5, excluded_rss_urls=())
+            music.assert_not_called()
 
     def test_studio_planning_runs_only_fixed_existing_scoped_command(self):
         from test_gui_creation_flows import script
