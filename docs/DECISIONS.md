@@ -1390,6 +1390,8 @@ Retain the exact segment digest and selected range when Studio locally cuts a re
 
 When a chosen article's completed analysis cannot support the core Veo shots, retain its URL against the pending episode and expose another source choice. The episode baseline and the spent analysis reservation stay in place. Block the exact rejected URL for direct submission and exclude it from the episode's RSS scoring pool. A new choice is an explicit, budget-checked planning action. Provider failures and unknown results still require their existing reconciliation.
 
+2026-12-10 update. Preserve the operator's same-run source choice when article extraction cannot reach the pre-analysis text minimum. Keep that run paused for explicit retry or replacement and display the preceding read failure. Leave the Veo rejection list intact because an unreadable page never reached editorial analysis.
+
 ## 2026-12-07 — Replace an unaffordable unstarted revision quote explicitly
 
 Price the active unstarted request for comparison, and apply the current balance to the replacement that would be sent. The same-source revision can replace an unstarted request whose current quote no longer fits even when the price itself stayed the same. The existing confirmation archives the prior request under its exact digest. Preserve source and review binding, one-use attempt markers, the monthly and episode gates at execution, and the normal check for a current affordable request.

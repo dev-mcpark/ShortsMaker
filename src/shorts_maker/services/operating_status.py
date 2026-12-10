@@ -68,6 +68,8 @@ def operator_status(schedule: dict) -> dict:
         result['planning_source_unavailable'] = True
         if schedule['planning_source_unavailable'] == 'no_eligible_source':
             result['planning_rss_no_eligible_source'] = True
+        elif schedule['planning_source_unavailable'] == 'article_unreadable':
+            result['planning_article_unreadable'] = True
     if source := episode_source_url(schedule):
         result['episode_source_url'] = source
     if rejected := rejected_episode_source_urls(schedule):

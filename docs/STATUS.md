@@ -1,6 +1,6 @@
 # Current status
 
-Updated: 2026-12-09. This file owns the active milestone and known limits. Code and tests remain the final evidence.
+Updated: 2026-12-10. This file owns the active milestone and known limits. Code and tests remain the final evidence.
 
 ## Goal and milestones
 
@@ -46,6 +46,8 @@ The November 18 slot produced the Namdaemun review copy, which the owner publish
 | 5. Sustainable publishing and iterative development | First scheduled copy needs improvement after owner review; chat-model comparison/access and billed allocation open; no accepted recurring series | Meet the initial product and operational acceptance above: a usable deployed app and three consecutive accepted private-upload cycles within approved budgets, with evidence-based improvements, verification, and shared handoff after each cycle. Code repairs are allowed and tracked. Continue recurring operations after setup validation. |
 
 ## Current evidence and limits
+
+- **2026-12-10 keep the same weekly episode when its selected article cannot be read.** During the Seoul Mediahub maintenance window the article extractor returned only a short notice, which reproduced the pre-analysis stop. The current-season Seoul article remained readable. Studio now preserves a distinct reason for the stopped article, offers a different source or an explicit retry, and leaves its Veo editorial rejection list unchanged. Offline tests checked missing or short article text, zero analyzer calls, no automatic second attempt and same-slot recovery. An isolated browser reopened the saved stop, selected the current-season article and confirmed its URL and the same episode's cost preview after a page reload. No paid execution ran. All 885 offline tests passed. Both operating LaunchAgents were running and the queue showed zero jobs while the Seoul Station review remained paused. The operating Studio still has a connected session and its saved-input state remains unconfirmed. No operating restart occurred. [Isolated verification](../outputs/evaluation/studio_unreadable_article_20261210/review.json).
 
 - **2026-12-09 align the Studio planning confirmation with the scheduled scene estimate.** The hybrid confirmation still said one video opening after the actual estimate began counting two Veo scenes. The confirmation now displays the video/image mix used by preflight and links to the source resolved for the same run. In isolated Studio, saved the public Ttukseom candidate URL to one test slot, reopened it in the confirmation with a two-video and three-image estimate, and verified the five-video estimate in the other slot. Both confirmations were cancelled. The real schedule remains in video mode and paused. No new episode or provider request ran, and the fixture ledgers and protected operating files matched their recorded hashes. All 882 offline tests passed. The change awaits Studio activation. [Isolated verification](../outputs/evaluation/studio_source_and_quote_20261209/review.json).
 

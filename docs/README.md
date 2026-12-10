@@ -14,6 +14,8 @@
 
 A completed Veo-fit rejection of an article picked for that agent episode retains the rejected URL in the episode-bound schedule history and returns the same run to source selection. `pending_planning_source` rejects another direct submission of that URL and the scoped planner filters it from RSS before scoring. Studio explains the exclusion, requires another selection or an explicit switch to RSS, and uses the existing locked source write and budget confirmation. Unknown responses keep their original stop path.
 
+`ScriptPlanner.plan_content` reports `ARTICLE_SOURCE_UNAVAILABLE` for missing or short direct article text before analysis. For an explicit source bound to the current agent run, `ScheduleManager` uses the existing pending source state with a distinct reason. Studio shows it separately from RSS and Veo-fit failures. The source remains eligible for explicit retry or replacement in the same episode.
+
 `scheduling_tab.py` displays private delivery, owner review and the cadence pause separately for an attached review copy. `scheduled_run_view.pending_review_label` keeps the episode panel and execution history consistent for the saved `script_review_pending` state.
 
 The attached-copy player in `review_continuation.py` uses `ScheduleManager.attached_video_info` before exposing local media. The read-only check reuses the upload and media verifier and checks the selected schedule before and after reading the files. Opening the player leaves the review decision, next slot and budget untouched.

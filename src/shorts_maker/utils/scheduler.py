@@ -1121,12 +1121,18 @@ class ScheduleManager:
                 'PLANNING_UNVERIFIED: RSS_SOURCE_UNVERIFIED:')
             no_eligible_source = pre_scoring_stop and (result.error or '').startswith(
                 'PLANNING_UNVERIFIED: RSS_NO_ELIGIBLE_SOURCE:')
-            if operator and (source_unavailable or no_eligible_source):
+            # A directly selected article can stop at extraction, before its first model call.
+            article_unavailable = (article_url and article_url == episode_source_url(schedule)
+                and not result.success and not result.video_path
+                and (result.error or '').startswith('PLANNING_UNVERIFIED: ARTICLE_SOURCE_UNAVAILABLE:'))
+            if operator and (source_unavailable or no_eligible_source or article_unavailable):
+                source_stop = ('article_unreadable' if article_unavailable else
+                               'no_eligible_source' if no_eligible_source else True)
                 self.update_schedule(schedule['id'], {
                     'last_result': 'operator_pending',
-                    'planning_source_unavailable': 'no_eligible_source' if no_eligible_source else True,
+                    'planning_source_unavailable': source_stop,
                 })
-                self.logger.warning("No RSS source before topic scoring; waiting for the same episode's source.")
+                self.logger.warning("No usable source before model planning; waiting for the same episode's source.")
                 return
             # This exact editorial rejection occurs after a known analysis result, before the writer request.
             if (operator and article_url and article_url == episode_source_url(schedule) and not result.success

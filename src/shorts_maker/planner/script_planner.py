@@ -451,7 +451,8 @@ class ScriptPlanner:
             )
 
             if not article_content or article_content.word_count < self.MIN_ARTICLE_WORDS:
-                error_msg = "추출된 본문 내용이 너무 적거나 URL에서 내용을 가져올 수 없습니다. 다른 URL을 시도해주세요."
+                error_msg = ('ARTICLE_SOURCE_UNAVAILABLE: 기사 본문을 읽지 못했거나 읽은 본문이 너무 짧습니다. '
+                             '원문을 다시 확인하거나 다른 기사를 선택하세요.')
                 self.logger.error(f"❌ {error_msg}")
                 raise ValueError(error_msg)
 

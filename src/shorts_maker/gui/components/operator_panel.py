@@ -416,7 +416,11 @@ def render_operator_panel(state, manager, schedule, on_attached, *, open_budget=
                      '이미 연결했다면 이 회차의 기획을 재개하세요. 현재 연결 상태는 '
                      '완성본·업로드 → YouTube 업로드 연결 → 저장된 인증 확인에서 확인할 수 있습니다.').classes(
                 'text-sm text-amber-200').props('role=alert')
-        if data.get('planning_source_unavailable'):
+        if data.get('planning_article_unreadable'):
+            ui.label('지난 기획 시도에서 기사 본문을 충분히 읽지 못해 모델을 호출하기 전에 멈췄습니다. '
+                     '원문을 다시 확인하거나 이번 회차 기사 지정에서 다른 기사를 선택한 뒤 같은 회차에서 기획을 재개하세요.').classes(
+                'text-sm text-amber-200').props('role=alert')
+        elif data.get('planning_source_unavailable'):
             reason = ('이번 회차에 쓸 새 RSS 기사가 없어 추가 점수화 전에 멈췄습니다.'
                       if data.get('planning_rss_no_eligible_source')
                       else 'RSS 피드를 읽지 못해 유료 기획 전에 멈췄습니다.')

@@ -1260,6 +1260,50 @@ class OperatingHandoffTests(unittest.TestCase):
         self.assertEqual(operator_status(recovered)['rejected_episode_source_urls'], [rejected])
         self.assertEqual(operator_status(recovered)['budget']['openai_new_reserved_usd'], spent)
 
+    def test_unreadable_chosen_article_preserves_the_slot_and_accepts_a_replacement(self):
+        record = self.queued_episode()
+        sid = self.schedule['id']
+        current = self.manager.get_schedule(sid)
+        episode_before = episode_path(record['id']).read_bytes()
+        budget_before = episode_environment(record)[1]
+        old_url = 'https://example.com/maintenance'
+        new_url = 'https://example.com/usable-story'
+        selected = self.manager.set_pending_episode_source(sid, old_url,
+            expected_schedule_sha256=schedule_sha256(current))
+        halt = ProductionResult(success=False,
+            error='PLANNING_UNVERIFIED: ARTICLE_SOURCE_UNAVAILABLE: 추출된 본문이 너무 적습니다.')
+        draft = ShortsScript(title='Replacement article', description='Facts', tags=[], mood='calm',
+            style='documentary', generation_mode='video', source_name='Source', source_url=new_url,
+            scenes=[VideoScene(scene_number=1, visual_description='A visible object', script_text='원문 근거')])
+        with patch.dict(os.environ, {'SHORTSMAKER_EPISODE_ID': record['id']}), patch.object(
+                settings, 'paid_production_enabled', True), patch(
+                'shorts_maker.utils.bgm_manager.BGMManager.has_documented_track', return_value=True), patch(
+                'shorts_maker.uploader.youtube_uploader.YouTubeUploader.get_authenticated_service'), patch(
+                'shorts_maker.services.production_service.ProductionService.full_pipeline', new_callable=AsyncMock,
+                side_effect=[halt, ProductionResult(success=True, review_pending=True, script=draft)]) as pipeline:
+            asyncio.run(self.manager._execute_pipeline(selected, operator=True))
+            stopped = self.manager.get_schedule(sid)
+            snapshot = operator_status(stopped)
+            self.assertEqual(stopped['last_result'], 'operator_pending')
+            self.assertTrue(snapshot['planning_article_unreadable'])
+            self.assertFalse(stopped['enabled'])
+            self.assertNotIn('rejected_episode_source_urls', snapshot)
+            self.assertEqual(self.manager.pending_planning_source(stopped), old_url)
+            asyncio.run(self.manager.queue_overdue())
+            pipeline.assert_awaited_once()
+            changed = self.manager.set_pending_episode_source(sid, new_url,
+                expected_schedule_sha256=schedule_sha256(stopped))
+            asyncio.run(self.manager._execute_pipeline(changed, operator=True))
+            self.assertEqual(pipeline.await_args.kwargs['direct_url'], new_url)
+        recovered = self.manager.get_schedule(sid)
+        self.assertEqual(recovered['last_result'], 'script_review_pending')
+        self.assertEqual(recovered['last_script']['source_url'], new_url)
+        self.assertFalse(recovered.get('planning_source_unavailable'))
+        self.assertEqual({key: recovered[key] for key in ('last_episode_id', 'scheduled_for', 'run_count')},
+                         {key: stopped[key] for key in ('last_episode_id', 'scheduled_for', 'run_count')})
+        self.assertEqual(episode_path(record['id']).read_bytes(), episode_before)
+        self.assertEqual(episode_environment(record)[1], budget_before)
+
     def test_overdue_recovery_queues_latest_slot_once_and_records_missed_dates(self):
         first = datetime.now(ZoneInfo('Asia/Seoul')).replace(tzinfo=None) - timedelta(weeks=4, minutes=10)
         self.manager.update_schedule(self.schedule['id'], {'first_run_at': first.isoformat(), 'frequency': 'Every 2 Weeks'})

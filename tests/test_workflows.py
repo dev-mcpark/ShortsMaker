@@ -1042,6 +1042,17 @@ class WorkflowTests(unittest.TestCase):
                       planner._write_script.await_args.args[0])
         planner._remember_rss_urls.assert_not_called()
 
+    def test_direct_source_maintenance_or_short_body_stops_before_model_analysis(self):
+        planner = object.__new__(ScriptPlanner)
+        planner.logger = Mock()
+        planner.content_extractor = SimpleNamespace(fetch_enhanced_article=Mock())
+        planner.content_analyzer = SimpleNamespace(analyze_content=AsyncMock())
+        for body in (None, SimpleNamespace(word_count=ScriptPlanner.MIN_ARTICLE_WORDS - 1)):
+            planner.content_extractor.fetch_enhanced_article.return_value = body
+            with self.assertRaisesRegex(ValueError, '^ARTICLE_SOURCE_UNAVAILABLE:'):
+                asyncio.run(planner.plan_content(direct_url='https://example.com/unreadable'))
+        planner.content_analyzer.analyze_content.assert_not_awaited()
+
     def test_direct_video_and_hybrid_require_source_grounded_story_fit(self):
         planner = object.__new__(ScriptPlanner)
         planner.logger = Mock()

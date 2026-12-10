@@ -112,6 +112,26 @@ class OperatorPanelTests(IsolatedAsyncioTestCase):
             plan.assert_not_awaited()
         self.assertEqual(before, self.manager.filename.read_bytes())
 
+    async def test_after_article_read_failure_reopening_shows_the_reason_and_same_slot_choices(self):
+        self.pending()
+        self.schedule = self.manager.set_pending_episode_source(self.schedule['id'], 'https://example.com/maintenance',
+            expected_schedule_sha256=operator_panel.schedule_sha256(self.schedule))
+        self.schedule = self.manager.update_schedule(self.schedule['id'], {'planning_source_unavailable': 'article_unreadable'})
+        before = self.manager.filename.read_bytes()
+        root, refresh = self.render()
+        with self.client, patch.object(operator_panel, 'plan_pending_schedule', new_callable=AsyncMock) as plan:
+            await refresh()
+            await asyncio.sleep(0)
+            self.assertIn('기사 본문을 충분히 읽지 못해 모델을 호출하기 전에 멈췄습니다', self.text(root))
+            self.assertIn('이번 회차 기사 지정', self.text(root))
+            self.assertIn('같은 회차 기획 재개', self.text(root))
+            self.assertNotIn('RSS 피드를 읽지 못해', self.text(root))
+            await self.click_and_wait('같은 회차 기획 재개', 'plan_preview')
+            self.assertIn('선택 기사 · https://example.com/maintenance', self.text(self.client.content))
+            self.click('취소')
+            plan.assert_not_awaited()
+        self.assertEqual(before, self.manager.filename.read_bytes())
+
     async def test_saved_stop_reason_and_matching_next_action_survive_reopening(self):
         for reason, title, next_step in (
             ('source_unavailable', 'RSS 피드를 읽지 못함', '무료 RSS 기사 조회'),
