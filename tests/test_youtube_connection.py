@@ -13,6 +13,8 @@ from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import AsyncMock, Mock, patch
 
+from google.auth.exceptions import RefreshError, TransportError
+
 from shorts_maker.services.youtube_connection import YouTubeConnection
 from shorts_maker.uploader import youtube_uploader as youtube
 
@@ -176,6 +178,28 @@ class TokenSafetyTests(TestCase):
                     'https://user@accounts.google.com/login', 'http://accounts.google.com/login'):
             with self.assertRaises(ValueError):
                 youtube.validate_authorization_url(url)
+
+    def test_failed_refresh_reports_safe_reason_without_opening_login_or_replacing_token(self):
+        before = self.token.read_bytes()
+        for error, code in (
+            (RefreshError('DO_NOT_ECHO', {'error': 'invalid_grant', 'error_description': 'DO_NOT_ECHO'}), 'refresh_rejected'),
+            (TransportError('DO_NOT_ECHO'), 'refresh_unavailable'),
+            (RefreshError('DO_NOT_ECHO', retryable=True), 'refresh_unavailable'),
+            (RefreshError('invalid_grant in an unstructured string'), 'auth_required'),
+        ):
+            with self.subTest(code=code):
+                creds = self.refreshing_credentials()
+                creds.refresh.side_effect = error
+                with patch.object(youtube, 'YouTubeUploader', return_value=self.uploader), \
+                        patch.object(youtube.Credentials, 'from_authorized_user_info', return_value=creds), \
+                        patch.object(youtube.InstalledAppFlow, 'from_client_secrets_file') as login, \
+                        patch.object(youtube, 'build') as service, contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(youtube.auth_command(['--auth-check', '--json-progress']), 1)
+                self.assertEqual(json.loads(out.getvalue()), {'event': 'error', 'code': code})
+                creds.refresh.assert_called_once()
+                login.assert_not_called()
+                service.assert_not_called()
+                self.assertEqual(self.token.read_bytes(), before)
 
     def test_valid_json_with_wrong_structure_can_reconnect_without_losing_it_on_failure(self):
         for text in ('[]', 'null', '"fixture"'):

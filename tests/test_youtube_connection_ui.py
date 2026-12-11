@@ -162,7 +162,7 @@ class ConnectionUiTests(IsolatedAsyncioTestCase):
         connection = self.state.get_youtube_connection()
         connection.checked_at = 'old check'
         connection.message = 'old success'
-        process = FakeProcess([{'event': 'error', 'code': 'auth_required'}], code=1)
+        process = FakeProcess([{'event': 'error', 'code': 'refresh_rejected'}], code=1)
         with patch('shorts_maker.services.youtube_connection.asyncio.create_subprocess_exec', new_callable=AsyncMock, return_value=process) as create:
             root = self.render()
             with self.client:
@@ -171,4 +171,6 @@ class ConnectionUiTests(IsolatedAsyncioTestCase):
         self.assertIn('--auth-check', create.call_args.args)
         self.assertFalse(connection.checked_at)
         self.assertNotIn('old success', connection.message)
+        self.assertIn('Google이 저장된 업로드 인증을 거절했습니다', connection.message)
+        self.assertIn('만료 또는 취소', connection.message)
         self.assertEqual(connection.authorization_url, '')

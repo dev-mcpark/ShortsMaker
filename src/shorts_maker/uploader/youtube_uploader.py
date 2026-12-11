@@ -3,12 +3,14 @@ import json
 import asyncio
 import sqlite3
 import tempfile
+from collections.abc import Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 from google_auth_oauthlib.flow import InstalledAppFlow
+from google.auth.exceptions import RefreshError, TransportError
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from googleapiclient.errors import HttpError
@@ -20,6 +22,22 @@ YOUTUBE_UPLOAD_SCOPE = 'https://www.googleapis.com/auth/youtube.upload'
 
 class YouTubeAuthRequired(RuntimeError):
     """Upload never started because its account could not be authenticated."""
+
+    def __init__(self, message: str, *, code: str = 'auth_required'):
+        super().__init__(message)
+        self.code = code
+
+
+def _refresh_failure_code(error: Exception) -> str:
+    if isinstance(error, RefreshError):
+        details = error.args[1] if len(error.args) > 1 else None
+        if isinstance(details, Mapping) and details.get('error') == 'invalid_grant':
+            return 'refresh_rejected'
+        if error.retryable:
+            return 'refresh_unavailable'
+    if isinstance(error, TransportError):
+        return 'refresh_unavailable'
+    return 'auth_required'
 
 
 def has_youtube_upload_scope(scopes: object) -> bool:
@@ -58,7 +76,7 @@ def _authentication_lock(token: Path):
         except sqlite3.OperationalError as error:
             if error.sqlite_errorcode not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
                 raise
-            raise YouTubeAuthRequired('YOUTUBE_AUTH_BUSY: 다른 인증 작업이 끝난 뒤 확인하세요.') from None
+            raise YouTubeAuthRequired('YOUTUBE_AUTH_BUSY: 다른 인증 작업이 끝난 뒤 확인하세요.', code='busy') from None
         yield
     finally:
         db.close()
@@ -112,16 +130,18 @@ class YouTubeUploader:
 
         # 인증 정보가 없거나 유효하지 않으면 로그인 시도
         if not creds or not _credentials_allow_upload(creds):
+            code = 'auth_required'
             if creds and creds.expired and creds.refresh_token:
                 try:
                     creds.refresh(Request())
-                except Exception:
-                    self.logger.warning('저장된 토큰 갱신에 실패했습니다. 인증 정보를 확인하세요.')
+                except Exception as error:
+                    code = _refresh_failure_code(error)
+                    self.logger.warning('저장된 YouTube 토큰 갱신에 실패했습니다 (%s).', code)
                     creds = None
 
             if not creds or not _credentials_allow_upload(creds):
                 if not interactive:
-                    raise YouTubeAuthRequired('YOUTUBE_AUTH_REQUIRED: YouTube 업로드 계정을 다시 연결하세요.')
+                    raise YouTubeAuthRequired('YOUTUBE_AUTH_REQUIRED: 저장된 YouTube 업로드 인증을 확인할 수 없습니다.', code=code)
                 if not os.path.exists(self.client_secrets_file):
                     raise FileNotFoundError(f"{self.client_secrets_file} 파일이 없습니다. Google Console에서 다운로드해주세요.")
 
@@ -223,7 +243,7 @@ def auth_command(arguments):
     try:
         YouTubeUploader().get_authenticated_service(interactive=arguments[0] == '--auth-only', on_authorization_url=emit_url)
     except Exception as error:
-        code = ('busy' if isinstance(error, YouTubeAuthRequired) and str(error).startswith('YOUTUBE_AUTH_BUSY')
+        code = (error.code if isinstance(error, YouTubeAuthRequired)
                 else 'client_missing' if isinstance(error, FileNotFoundError) else 'auth_required')
         print(json.dumps({'event': 'error', 'code': code}), flush=True)
         return 1

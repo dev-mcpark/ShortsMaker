@@ -6,6 +6,8 @@
 
 `scheduled_planning.planning_monthly_room` reads both local provider ledgers. The operator panel shows its blockers when opening or refreshing a queued episode, and planning preflight reuses the same check before offering confirmation. From a blocker, the operator panel opens the shared budget panel. It also exposes the shared, explicit YouTube connection controls.
 
+The uploader's auth-only child classifies an explicit Google `invalid_grant` and retryable refresh or transport failures into fixed status codes. `services/youtube_connection.py` uses those codes in the existing Publishing and scheduling panels. Neither the child events nor the UI expose OAuth response descriptions or token values.
+
 `operating_budget.episode_new_visual_plan` adds first-frame reservations for the default video scenes. The planning confirmation uses its bounded estimate, and the scoped scheduler uses the same calculation to give the writer a scene-count preference. Per-scene production checks own the actual reserve.
 
 `scheduled_planning.planning_preflight` returns the resolved episode source and the default Veo scene count from the same visual-cost rules. `operator_panel.py` uses those values for the public source link and video/image breakdown in the planning confirmation.

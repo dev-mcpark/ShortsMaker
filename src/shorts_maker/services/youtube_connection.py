@@ -103,6 +103,12 @@ class YouTubeConnection:
                 self.message = '다른 인증 작업이 진행 중입니다. 끝난 뒤 확인하세요.'
             elif error_code == 'client_missing':
                 self.message = 'OAuth 클라이언트 파일이 없습니다. 사용 안내의 YouTube 연결 설정을 확인하세요.'
+            elif error_code == 'refresh_rejected':
+                self.message = ('Google이 저장된 업로드 인증을 거절했습니다. 만료 또는 취소 등으로 기존 인증을 사용할 수 없습니다. '
+                                '업로드 계정 연결에서 기존 YouTube 계정을 다시 연결하세요.')
+            elif error_code == 'refresh_unavailable':
+                self.message = ('Google 연결 문제로 저장된 인증을 확인하지 못했습니다. '
+                                '연결이 정상일 때 저장된 인증 확인을 다시 눌러 주세요.')
             else:
                 self.message = '인증을 완료하지 못했습니다. Google 로그인·승인과 OAuth 설정을 확인한 뒤 직접 다시 연결하세요.'
         except asyncio.CancelledError:

@@ -1417,3 +1417,7 @@ Carry the verified video digest from Publishing in each new scoped upload reques
 ## 2026-12-10 — Separate scheduled script review from soundtrack selection
 
 The December 9 slot reached the script writer, but its available soundtrack moods narrowed the draft to choices that did not fit the story. The episode planning child produces a script only and can use the existing zero-BGM option during that step. Treat its mood as editorial metadata from the supported list, keep the schema check, and let the later edit resolve the actual documented track or an explicit zero-volume choice. This does not convert a failed or incomplete draft into an approved script.
+
+## 2026-12-11 — Distinguish rejected YouTube grants from unavailable refresh checks
+
+The saved-auth check returned the same generic result for an invalid grant and an unavailable Google connection. Use the installed OAuth client's structured `invalid_grant` and retryable or transport errors to choose a fixed message. An invalid grant means the saved grant was rejected and does not establish which expiry or revocation rule applied. Keep raw descriptions out of logs and Studio events. Leave the existing account, scope, explicit reauthorization flow and fail-closed upload and spending rules in place.
