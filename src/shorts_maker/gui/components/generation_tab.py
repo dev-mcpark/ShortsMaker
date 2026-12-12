@@ -7,12 +7,13 @@ from typing import TYPE_CHECKING
 
 from shorts_maker.gui.components.common.safe_ui import safe_notify, safe_refresh
 from shorts_maker.gui.components.common.media_preview import media_sources
+from shorts_maker.gui.components.continuity_frame_picker import open_continuity_frame_picker
 from shorts_maker.gui.components.narration_panel import render_narration_panel
 from shorts_maker.gui.components.image_picker import open_image_picker
 from shorts_maker.gui.components.existing_scene_picker import open_existing_scene_picker
 from shorts_maker.services.existing_scene_clips import fill_missing_approved_clips
 from shorts_maker.services.first_frame_candidates import retained_candidate
-from shorts_maker.services.production_service import ProductionPhase
+from shorts_maker.services.production_service import ProductionPhase, ProductionService
 from shorts_maker.services.raw_review import load_raw_verdict, raw_review_status, save_raw_verdict
 from shorts_maker.services.visual_cost import estimated_scene_cost, scene_mode
 from shorts_maker.services.visual_review import approve_first_frame, inspect_frame, review_path, verified_first_frame
@@ -176,10 +177,14 @@ def render_first_frame_reviews(state: 'AppState', on_review_change=None) -> None
                         safe_notify(f'첫 프레임 미리보기 실패: {error}', type='negative')
 
                 async def pick_image(frame_input=path_input, bound_preview=preview, expected_mode=state.mode,
-                                     expected_execution=state.execution_key()):
+                                     expected_execution=state.execution_key(), number=scene.scene_number,
+                                     *, continuity=False):
+                    initial_path = frame_input.value
+
                     def current():
                         return (not frame_input.is_deleted and not state.is_busy and not state.manual_video_mode and state.mode == expected_mode
                                 and state.execution_key() == expected_execution
+                                and (not continuity or frame_input.value == initial_path)
                                 and state.script is not None and state.script.model_dump_json() == rendered_script)
 
                     def select(path):
@@ -187,10 +192,22 @@ def render_first_frame_reviews(state: 'AppState', on_review_change=None) -> None
                         frame_input.value = path
                         bound_preview()
 
-                    await open_image_picker(select, current)
+                    if continuity:
+                        if current():
+                            service = ProductionService(mode=expected_mode,
+                                                        character_overlay_config=state.build_character_overlay_config())
+                            await open_continuity_frame_picker(state.script, number, service, select, current)
+                    else:
+                        await open_image_picker(select, current)
+
+                async def pick_continuity(picker=pick_image):
+                    await picker(continuity=True)
 
                 ui.button('이미지 선택·가져오기', on_click=pick_image).props('outline icon=folder_open').classes('min-h-[44px]').bind_enabled_from(
                     state, 'is_busy', lambda busy: not busy)
+                if len(video_scenes) > 1:
+                    ui.button('승인 원본에서 프레임 가져오기', on_click=pick_continuity).props('outline icon=movie').classes(
+                        'min-h-[44px]').bind_enabled_from(state, 'is_busy', lambda busy: not busy)
                 ui.label('후보 경로와 검토 입력은 메뉴 이동 시 유지됩니다. 재시작 전에 검토 입력 초안 저장으로 보관할 수 있습니다. 승인은 검토를 마친 뒤에만 진행하세요.').classes('text-xs text-slate-400')
 
                 def save_frame_draft():

@@ -146,6 +146,12 @@ class ExistingSceneClips:
             raise ValueError('선택한 영상을 재생할 수 없습니다. 다른 재료를 선택하세요.')
         return str(path), identity, duration
 
+    def approved_original(self):
+        """Preview only the approved native source for this exact script and scene."""
+        key = self._key(self._native())
+        path, identity, duration = self.preview(key, {'workspace': None})
+        return key, path, identity, duration
+
     def read(self, key, candidate, identity, segment=None):
         if key == APPROVED_FIRST_FRAME:
             if segment is not None:
