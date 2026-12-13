@@ -118,9 +118,10 @@ def render_first_frame_reviews(state: 'AppState', on_review_change=None) -> None
                 ui.label(f'움직임: {scene.motion_instruction or "고정 카메라"}').classes('text-xs text-slate-400')
                 if current_frame:
                     status_label = ui.label(f'승인된 첫 프레임: {current_frame}').classes('text-xs text-teal-300 break-all')
-                    ui.image(media_source(current_frame)).classes('w-full max-w-[180px]')
                 else:
                     status_label = ui.label('첫 프레임 승인 대기').classes('text-xs text-amber-300')
+                approved_image = ui.image(media_source(current_frame)).classes('w-full max-w-[180px]')
+                approved_image.visible = bool(current_frame)
                 candidate, candidate_error = None, None
                 try:
                     candidate = retained_candidate(state.script, scene)
@@ -128,6 +129,7 @@ def render_first_frame_reviews(state: 'AppState', on_review_change=None) -> None
                     candidate_error = str(error)
                 candidate_notice = ui.label(candidate_error or '').classes('text-xs text-amber-200 break-all')
                 candidate_notice.visible = bool(candidate_error)
+                generation = {'done': bool(current_frame or candidate or candidate_error)}
                 draft = state.first_frame_drafts.get(draft_key, {}).get(scene.scene_number, {})
                 baseline = {'frame_path': review_record.get('frame_path') or candidate or '',
                             'must_show': '\n'.join(review_record.get('must_show', [])),
@@ -163,17 +165,22 @@ def render_first_frame_reviews(state: 'AppState', on_review_change=None) -> None
                 preview_area = ui.column().classes('w-full')
                 previewed = {'path': None, 'sha256': None}
 
-                def preview(frame_input=path_input, area=preview_area, snapshot=previewed):
+                def clear_preview(area=preview_area, snapshot=previewed):
+                    snapshot.update(path=None, sha256=None)
+                    area.clear()
+
+                path_input.on_value_change(clear_preview)
+
+                def preview(frame_input=path_input, area=preview_area, snapshot=previewed, clear=clear_preview):
+                    clear()
                     try:
                         path = str(Path(frame_input.value or '').resolve())
                         digest = inspect_frame(path)
                         snapshot.update(path=path, sha256=digest)
-                        area.clear()
                         with area:
                             ui.image(media_source(path)).classes('w-full max-w-[230px] max-h-[410px]')
                         safe_notify('이미지를 확인한 뒤 기준과 의견을 적어 승인하세요.', type='info')
                     except (OSError, ValueError) as error:
-                        snapshot.update(path=None, sha256=None)
                         safe_notify(f'첫 프레임 미리보기 실패: {error}', type='negative')
 
                 async def pick_image(frame_input=path_input, bound_preview=preview, expected_mode=state.mode,
@@ -222,14 +229,13 @@ def render_first_frame_reviews(state: 'AppState', on_review_change=None) -> None
                 ui.button('검토 입력 초안 저장', on_click=save_frame_draft).props('flat icon=save').bind_enabled_from(
                     state, 'is_busy', lambda busy: not busy)
 
-                def discard_frame(fields=inputs, saved=baseline, area=preview_area, snapshot=previewed, number=scene.scene_number):
+                def discard_frame(fields=inputs, saved=baseline, clear=clear_preview, number=scene.scene_number):
                     if state.is_busy or state.script_editor_key() != draft_key or any(field.is_deleted for field in fields.values()):
                         return
                     for key, field in fields.items():
                         field.value = saved[key]
                     state.first_frame_drafts.get(draft_key, {}).pop(number, None)
-                    snapshot.update(path=None, sha256=None)
-                    area.clear()
+                    clear()
 
                 ui.button('첫 프레임 검토 입력 되돌리기', on_click=discard_frame).props('flat').bind_enabled_from(
                     state, 'is_busy', lambda busy, number=scene.scene_number:
@@ -238,7 +244,8 @@ def render_first_frame_reviews(state: 'AppState', on_review_change=None) -> None
                 def approve(scene_number=scene.scene_number, frame_input=path_input,
                             show_input=must_show, avoid_input=must_avoid,
                             note_input=reviewer_note, snapshot=previewed, status=status_label,
-                            expected_script=rendered_script, panel=scene_panel, fields=inputs, saved=baseline):
+                            expected_script=rendered_script, panel=scene_panel, fields=inputs, saved=baseline,
+                            image=approved_image, clear=clear_preview, request=generation):
                     if not state.script or state.script.model_dump_json() != expected_script:
                         safe_notify('각본이 변경됐습니다. 장면·영상 제작 화면을 다시 열어 주세요.', type='warning')
                         return
@@ -266,6 +273,10 @@ def render_first_frame_reviews(state: 'AppState', on_review_change=None) -> None
                         state.first_frame_drafts.get(draft_key, {}).pop(scene_number, None)
                         status.text = f'승인된 첫 프레임: {snapshot["path"]}'
                         status.classes(replace='text-xs text-teal-300 break-all')
+                        image.set_source(media_source(snapshot['path']))
+                        image.visible = True
+                        clear()
+                        request['done'] = True
                         approved_scenes.add(scene_number)
                         panel.text = f'장면 {scene_number} · 첫 프레임 승인됨'
                         review_group.text = f'Veo 첫 프레임 검토 · 승인 {len(approved_scenes)}/{len(video_scenes)}'
@@ -292,7 +303,6 @@ def render_first_frame_reviews(state: 'AppState', on_review_change=None) -> None
                         safe_notify(str(error), type='negative')
 
                 estimate = estimated_scene_cost('image', settings.image_model_id)
-                generation = {'done': bool(current_frame or candidate or candidate_error)}
 
                 async def generate_frame(index=state.script.scenes.index(scene), frame_input=path_input,
                                          bound_preview=preview, ceiling=estimate, request=generation,
@@ -306,6 +316,17 @@ def render_first_frame_reviews(state: 'AppState', on_review_change=None) -> None
                         return
                     if state.has_unapplied_script_draft():
                         safe_notify('먼저 미적용 대본 수정을 적용하거나 되돌리세요.', type='warning')
+                        return
+                    if request['done']:
+                        safe_notify('이 장면에 저장된 첫 프레임 또는 후보 기록이 있습니다.', type='info')
+                        return
+                    try:
+                        verified_first_frame(state.script, state.script.scenes[index])
+                    except ValueError:
+                        pass
+                    else:
+                        request['done'] = True
+                        safe_notify('이미 승인된 첫 프레임이 있습니다. 제작 화면을 다시 열어 확인하세요.', type='info')
                         return
                     try:
                         state.require_execution_context(expected_execution)

@@ -1,6 +1,6 @@
 # Current status
 
-Updated: 2026-12-12. This file owns the active milestone and known limits. Code and tests remain the final evidence.
+Updated: 2026-12-13. This file owns the active milestone and known limits. Code and tests remain the final evidence.
 
 ## Goal and milestones
 
@@ -46,6 +46,8 @@ The November 18 slot produced the Namdaemun review copy, which the owner publish
 | 5. Sustainable publishing and iterative development | First scheduled copy needs improvement after owner review; chat-model comparison/access and billed allocation open; no accepted recurring series | Meet the initial product and operational acceptance above: a usable deployed app and three consecutive accepted private-upload cycles within approved budgets, with evidence-based improvements, verification, and shared handoff after each cycle. Code repairs are allowed and tracked. Continue recurring operations after setup validation. |
 
 ## Current evidence and limits
+
+- **2026-12-13 keep the approved first-frame image and generation button consistent.** Reproduced two native Studio regressions after frame reuse. An explicit replacement updated the approval text but left the old thumbnail on screen. A candidate-generation event from a view opened before an approval still reached the production service. The scene card now refreshes the approved image immediately, clears the temporary preview when the selected path changes, and checks for a saved approval before starting candidate generation. In a provider-disabled browser, used copies of the Donhwamun frames to replace scene 1 with the 7.65-second image from scene 2. The old thumbnail stayed visible until approval, then the card showed the new image alone. All 891 offline tests passed. The real Donhwamun upload record, delivery digest, weekly schedule and monthly reserves matched their prior values. Both operating LaunchAgents remained running. The Studio PID still matches the December 12 process with no confirmed restart-safe session state, so it was left running. The queue confirmed December 16 at 10:06 KST.
 
 - **2026-12-12 reuse a scene's exact composition from Studio.** The Donhwamun reshoot used a terminal to extract the approved scene 2 original at 7.65 seconds and import it as a first-frame candidate for scene 1. Studio now offers that action in the target scene, with a source player, time input and preview before connection. The isolated browser used a copy of that video to preview the same position and connect its PNG. The rejected source was absent and the target kept its review-pending state. Native regressions covered changed source verdict, stale target, changed time and the real decoder. All 889 offline tests passed. The uploaded Donhwamun file, its ID, schedule and the recorded reservations matched the delivery record. No provider request or upload ran. The operating Studio answered HTTP 200 at startup revision `ba4efb6`. Its available Help panel did not show the all-session work diagnostic, so a quiet new browser view could not establish restart safety. The tested feature awaits safe Studio activation. The independent queue remains registered for December 16 at 10:06 KST.
 

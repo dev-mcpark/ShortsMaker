@@ -253,3 +253,30 @@ class ImagePickerTests(IsolatedAsyncioTestCase):
             text = '\n'.join(getattr(e, 'text', '') for e in self.client.elements.values())
             self.assertIn('목록을 불러올 수 없습니다', text)
         selected.assert_not_called()
+
+    async def test_replacement_updates_approved_thumbnail_without_reopening(self):
+        replacement = settings.output_dir / 'replacement.png'
+        Image.new('RGB', (540, 960), 'green').save(replacement)
+        approve_first_frame(self.state.script, self.state.script.scenes[0], str(self.frame),
+                            ['원래 장면'], ['왜곡'], '승인', inspect_frame(str(self.frame)))
+        with self.client, patch.object(generation_tab, 'media_sources',
+                                       return_value=lambda path: f'/fixture/{Path(path).name}'):
+            generation_tab.render_first_frame_reviews(self.state)
+            self.control('첫 프레임 PNG/JPEG 경로').set_value(str(replacement))
+            self.click('이미지 미리보기')
+            self.click('이 첫 프레임 승인')
+        images = [e._props.get('src') for e in self.client.elements.values() if type(e).__name__ == 'Image']
+        self.assertIn('/fixture/replacement.png', images)
+        self.assertNotIn('/fixture/first_frame.png', images)
+        self.assertFalse(self.state.has_unapplied_first_frame_drafts())
+
+    async def test_preexisting_generation_event_skips_an_image_approved_in_the_meantime(self):
+        service = Mock(generate_first_frame=AsyncMock(return_value=str(self.frame)))
+        self.state.new_production_service = Mock(return_value=service)
+        with self.client, patch.object(settings, 'paid_production_enabled', True):
+            generation_tab.render_first_frame_reviews(self.state)
+            approve_first_frame(self.state.script, self.state.script.scenes[0], str(self.frame),
+                                ['같은 원본 구도'], ['왜곡'], '다른 창에서 승인', inspect_frame(str(self.frame)))
+            await self.click_and_wait('첫 프레임 후보 생성', 'generate_frame')
+        self.state.new_production_service.assert_not_called()
+        service.generate_first_frame.assert_not_awaited()

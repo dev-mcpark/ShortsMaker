@@ -326,9 +326,12 @@ class CreationCallbackTests(unittest.IsolatedAsyncioTestCase):
         env = {'state': state, 'scene': state.script.scenes[0], 'path_input': SimpleNamespace(value='frame.png'),
                'must_show': None, 'must_avoid': None, 'reviewer_note': None, 'inputs': {}, 'baseline': {},
                'previewed': {}, 'status_label': None, 'scene_panel': Mock(), 'safe_notify': Mock(),
+               'approved_image': Mock(), 'clear_preview': Mock(), 'generation': {'done': False},
                'approve_first_frame': Mock(), 'rendered_script': state.script.model_dump_json()}
         callback('generation_tab.py', 'approve', env)()
         env['approve_first_frame'].assert_not_called()
+        env['approved_image'].set_source.assert_not_called()
+        env['clear_preview'].assert_not_called()
         env = {'state': state, 'index': 0, 'note': SimpleNamespace(value='Reviewed'),
                'refresh': Mock(), 'safe_notify': Mock(), 'save_raw_verdict': Mock(),
                'rendered_script': state.script.model_dump_json()}
