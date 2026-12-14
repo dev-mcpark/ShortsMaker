@@ -1,6 +1,6 @@
 # Current status
 
-Updated: 2026-12-13. This file owns the active milestone and known limits. Code and tests remain the final evidence.
+Updated: 2026-12-14. This file owns the active milestone and known limits. Code and tests remain the final evidence.
 
 ## Goal and milestones
 
@@ -46,6 +46,8 @@ The November 18 slot produced the Namdaemun review copy, which the owner publish
 | 5. Sustainable publishing and iterative development | First scheduled copy needs improvement after owner review; chat-model comparison/access and billed allocation open; no accepted recurring series | Meet the initial product and operational acceptance above: a usable deployed app and three consecutive accepted private-upload cycles within approved budgets, with evidence-based improvements, verification, and shared handoff after each cycle. Code repairs are allowed and tracked. Continue recurring operations after setup validation. |
 
 ## Current evidence and limits
+
+- **2026-12-14 keep a raw review tied to the opened clip.** A stale Studio card could save its note on a replacement original. The saved-original recheck shared the generation handler, which could enter production after the cached file disappeared. The card now binds the opened clip and first-frame digests to the review and separates the read-only recheck from the generation button. An isolated browser swapped two copies of the Donhwamun original, refused the stale review, accepted an explicit review after reopening and showed a missing original without starting generation. All 892 offline tests passed. The operating Studio and queue still answered, and the queue confirmed December 16 at 10:06 KST. The operating Studio process was unchanged and restart safety remains unconfirmed. The actual Donhwamun delivery, schedule and reserves matched their saved checks. No paid call, new upload or owner decision ran.
 
 - **2026-12-13 keep the approved first-frame image and generation button consistent.** Reproduced two native Studio regressions after frame reuse. An explicit replacement updated the approval text but left the old thumbnail on screen. A candidate-generation event from a view opened before an approval still reached the production service. The scene card now refreshes the approved image immediately, clears the temporary preview when the selected path changes, and checks for a saved approval before starting candidate generation. In a provider-disabled browser, used copies of the Donhwamun frames to replace scene 1 with the 7.65-second image from scene 2. The old thumbnail stayed visible until approval, then the card showed the new image alone. All 891 offline tests passed. The real Donhwamun upload record, delivery digest, weekly schedule and monthly reserves matched their prior values. Both operating LaunchAgents remained running. The Studio PID still matches the December 12 process with no confirmed restart-safe session state, so it was left running. The queue confirmed December 16 at 10:06 KST.
 

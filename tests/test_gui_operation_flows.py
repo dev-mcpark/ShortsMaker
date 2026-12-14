@@ -707,6 +707,7 @@ class LocalReviewInterfaceTests(TestCase):
         self.state.get_or_create_service = lambda: service
         with patch.object(generation_tab, 'ui', recorder), patch.object(
                 generation_tab, 'review_path', return_value=self.record), patch.object(
+                generation_tab, 'raw_clip_sha256', return_value='preview-digest'), patch.object(
                 generation_tab, 'raw_review_status', side_effect=lambda script, scene, *args: verdicts[scene.scene_number]), patch.object(
                 generation_tab, 'load_raw_verdict', return_value={'reviewer_note': 'Stored note'}), patch.object(
                 generation_tab, 'save_raw_verdict') as save, patch.object(generation_tab, 'safe_notify'), patch.object(
@@ -721,6 +722,7 @@ class LocalReviewInterfaceTests(TestCase):
             verdicts[2] = 'approved'
             [e for e in recorder.elements if e.kind == 'button' and e.text == '원본 승인'][1].callback()
             save.assert_called_once()
+            self.assertEqual(save.call_args.kwargs['expected_clip_sha256'], 'preview-digest')
             self.assertIn('승인 2/3', panels[0].text)
             self.assertFalse(panels[2].value)
             service.generate_review_clip.assert_not_called()
@@ -741,3 +743,33 @@ class LocalReviewInterfaceTests(TestCase):
         group = next(e for e in recorder.elements if e.kind == 'expansion')
         self.assertIn('승인 0/3', group.text)
         service.generate_review_clip.assert_not_called()
+
+    def test_old_raw_card_cannot_judge_a_replacement_or_submit_from_recheck(self):
+        recorder = _UI()
+        service = Mock(max_veo_attempts=1)
+        service.video_spec.return_value = ('veo-3.1-lite-generate-001', 6)
+        service.review_clip_path.return_value = ('old/clip.mp4', 'old-frame')
+        service.generate_review_clip = AsyncMock(return_value='unexpected-new.mp4')
+        self.state.get_or_create_service = Mock(return_value=service)
+        with patch.object(generation_tab, 'ui', recorder), patch.object(
+                generation_tab, 'review_path', return_value=self.record), patch.object(
+                generation_tab, 'raw_review_status', return_value='pending'), patch.object(
+                generation_tab, 'raw_clip_sha256', return_value='old-digest'), patch.object(
+                generation_tab, 'save_raw_verdict') as save, patch.object(
+                generation_tab, 'safe_notify') as notify, patch.object(
+                generation_tab.settings, 'paid_production_enabled', True):
+            generation_tab.render_raw_clip_reviews(self.state)
+            recorder.find('input', '원본 판정 의견').value = '이전 구도 검토'
+            recheck = next(e.callback for e in recorder.elements
+                           if e.kind == 'button' and e.text == '저장된 원본 다시 확인')
+            service.review_clip_path.return_value = ('new/clip.mp4', 'new-frame')
+            recorder.find('button', '원본 승인').callback()
+            with self.subTest('stale verdict'):
+                save.assert_not_called()
+                self.assertIn('다시 확인', notify.call_args.args[0])
+            service.review_clip_path.return_value = (None, 'new-frame')
+            result = recheck()
+            if asyncio.iscoroutine(result):
+                asyncio.run(result)
+            with self.subTest('read-only recheck'):
+                service.generate_review_clip.assert_not_awaited()

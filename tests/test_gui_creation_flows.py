@@ -333,7 +333,7 @@ class CreationCallbackTests(unittest.IsolatedAsyncioTestCase):
         env['approved_image'].set_source.assert_not_called()
         env['clear_preview'].assert_not_called()
         env = {'state': state, 'index': 0, 'note': SimpleNamespace(value='Reviewed'),
-               'refresh': Mock(), 'safe_notify': Mock(), 'save_raw_verdict': Mock(),
+               'refresh': Mock(), 'safe_notify': Mock(), 'save_raw_verdict': Mock(), 'displayed_frame': {},
                'rendered_script': state.script.model_dump_json()}
         callback('generation_tab.py', 'decide', env)('approved')
         env['save_raw_verdict'].assert_not_called()
@@ -343,7 +343,7 @@ class CreationCallbackTests(unittest.IsolatedAsyncioTestCase):
         state = AppState(script=original)
         state.confirm_script_review()
         env = {'state': state, 'index': 0, 'note': SimpleNamespace(value='A looked good'),
-               'refresh': Mock(), 'safe_notify': Mock(), 'save_raw_verdict': Mock(),
+               'refresh': Mock(), 'safe_notify': Mock(), 'save_raw_verdict': Mock(), 'displayed_frame': {},
                'rendered_script': original.model_dump_json()}
         decide = callback('generation_tab.py', 'decide', env)
         state.script = script('B')

@@ -25,6 +25,12 @@ def _review_path(clip_path: str) -> Path:
     return path.with_suffix('.review.json')
 
 
+def raw_clip_sha256(clip_path: str) -> str:
+    """Return the digest of a Studio raw clip for a review preview."""
+    _review_path(clip_path)
+    return _hash(Path(clip_path))
+
+
 def _binding(script, scene, clip_path: str, frame_sha256: str) -> dict:
     clip = Path(clip_path).resolve()
     return {
@@ -122,7 +128,7 @@ def complete_raw_request(script, scene, frame_sha256: str) -> None:
 
 
 def save_raw_verdict(script, scene, clip_path: str, frame_sha256: str,
-                     decision: str, note: str) -> Path:
+                     decision: str, note: str, *, expected_clip_sha256: str | None = None) -> Path:
     path = _verdict_path(script, scene, clip_path)
     if decision not in {'approved', 'rejected'} or not isinstance(note, str) or not note.strip():
         raise ValueError('원본 승인 또는 제외 판정과 검토 의견이 필요합니다.')
@@ -135,6 +141,8 @@ def save_raw_verdict(script, scene, clip_path: str, frame_sha256: str,
             raise ValueError('검토할 세로 9:16 무음 Veo 원본이 아닙니다.')
     record = {**_binding(script, scene, clip_path, frame_sha256),
               'decision': decision, 'reviewer_note': note.strip()}
+    if expected_clip_sha256 is not None and record['clip_sha256'] != expected_clip_sha256:
+        raise ValueError('미리 본 원본 파일이 변경됐습니다. 원본을 다시 확인하세요.')
     temporary = None
     try:
         with tempfile.NamedTemporaryFile('w', encoding='utf-8', dir=path.parent,

@@ -14,7 +14,7 @@ from shorts_maker.gui.components.existing_scene_picker import open_existing_scen
 from shorts_maker.services.existing_scene_clips import fill_missing_approved_clips
 from shorts_maker.services.first_frame_candidates import retained_candidate
 from shorts_maker.services.production_service import ProductionPhase, ProductionService
-from shorts_maker.services.raw_review import load_raw_verdict, raw_review_status, save_raw_verdict
+from shorts_maker.services.raw_review import load_raw_verdict, raw_clip_sha256, raw_review_status, save_raw_verdict
 from shorts_maker.services.visual_cost import estimated_scene_cost, scene_mode
 from shorts_maker.services.visual_review import approve_first_frame, inspect_frame, review_path, verified_first_frame
 from shorts_maker.gui.components.common.progress_utils import scene_status
@@ -398,7 +398,7 @@ def render_raw_clip_reviews(state: 'AppState') -> dict:
                 note = ui.input('원본 판정 의견').classes('w-full').props('dark')
                 displayed_frame = {'sha256': None}
                 request_label = cost_label.text
-                request_state = {'allowed': False, 'button': None}
+                request_state = {'allowed': False, 'reviewable': False}
 
                 def refresh(scene_index=index, label=status, area=preview_area,
                             criteria_display=criteria_area, note_input=note, cost=cost_label,
@@ -407,9 +407,9 @@ def render_raw_clip_reviews(state: 'AppState') -> dict:
                             scene_number=scene.scene_number):
                     area.clear()
                     criteria_display.clear()
-                    shown['sha256'] = None
+                    shown.clear()
                     note_input.value = ''
-                    request['allowed'] = False
+                    request.update(allowed=False, reviewable=False)
                     verdicts[scene_index] = 'pending'
                     review_group.text = f'Veo 무음 원본 검토 · 승인 {sum(v == "approved" for v in verdicts.values())}/{len(video_indices)}'
                     cost.text = new_request_label
@@ -420,6 +420,7 @@ def render_raw_clip_reviews(state: 'AppState') -> dict:
                     try:
                         clip, frame_hash = state.get_or_create_service().review_clip_path(state.script, scene_index)
                         criteria = json.loads(review_path(state.script, state.script.scenes[scene_index]).read_text(encoding='utf-8'))
+                        clip_digest = raw_clip_sha256(clip) if clip else None
                     except (OSError, ValueError, KeyError, TypeError) as error:
                         if str(error).startswith('FIRST_FRAME_REVIEW_REQUIRED:'):
                             label.text = '위에서 첫 프레임을 승인하면 무음 원본을 생성할 수 있습니다.'
@@ -428,14 +429,13 @@ def render_raw_clip_reviews(state: 'AppState') -> dict:
                             label.text = f'원본 검토 중단: {error}'
                             panel.text = f'장면 {scene_number} · 첫 프레임·요청 기록 확인 필요'
                         return
-                    shown['sha256'] = frame_hash
+                    shown.update(sha256=frame_hash, path=clip, clip_sha256=clip_digest)
                     with criteria_display:
                         ui.label('보여야 할 내용: ' + ' · '.join(criteria['must_show'])).classes('text-xs text-slate-200')
                         ui.label('피해야 할 묘사: ' + ' · '.join(criteria['must_avoid'])).classes('text-xs text-slate-300')
                     if not clip:
                         label.text = '무음 원본 생성 대기'
                         panel.text = f'장면 {scene_number} · 원본 생성 필요'
-                        request['button'].text = '이 장면 Veo 원본 생성'
                         request['allowed'] = settings.paid_production_enabled
                         return
                     cost.text = '저장된 무음 원본 재사용 · 새 API 요청 없음'
@@ -449,8 +449,7 @@ def render_raw_clip_reviews(state: 'AppState') -> dict:
                         'stale': '판정 무효 · 재검토 필요',
                     }.get(verdict, '원본 판정 필요')
                     panel.value = verdict != 'approved'
-                    request['button'].text = '저장된 원본 다시 확인'
-                    request['allowed'] = True
+                    request['reviewable'] = True
                     if verdict in {'approved', 'rejected'}:
                         try:
                             note_input.value = load_raw_verdict(
@@ -481,7 +480,7 @@ def render_raw_clip_reviews(state: 'AppState') -> dict:
                     if state.has_unapplied_first_frame_draft(state.script.scenes[scene_index].scene_number):
                         safe_notify('첫 프레임 후보·검토 입력을 승인하거나 되돌린 뒤 원본을 생성하세요.', type='warning')
                         return
-                    if not shown['sha256']:
+                    if not shown.get('sha256') or shown.get('path'):
                         try:
                             update()
                         except RuntimeError:
@@ -512,9 +511,12 @@ def render_raw_clip_reviews(state: 'AppState') -> dict:
                         state.pipeline_running = False
 
                 def decide(decision, scene_index=index, note_input=note, update=refresh,
-                           expected_script=rendered_script):
-                    if not state.script or state.script.model_dump_json() != expected_script:
-                        safe_notify('각본이 변경됐습니다. 장면·영상 제작 화면을 다시 열어 주세요.', type='warning')
+                           expected_script=rendered_script, shown=displayed_frame,
+                           expected_mode=state.mode, expected_execution=state.execution_key()):
+                    if (state.manual_video_mode or state.mode != expected_mode
+                            or state.execution_key() != expected_execution
+                            or not state.script or state.script.model_dump_json() != expected_script):
+                        safe_notify('각본·제작 방식이 변경됐습니다. 장면·영상 제작 화면을 다시 열어 주세요.', type='warning')
                         return
                     if state.is_busy:
                         safe_notify('진행 중인 제작·업로드가 끝난 뒤 원본을 판정하세요.', type='warning')
@@ -524,20 +526,25 @@ def render_raw_clip_reviews(state: 'AppState') -> dict:
                         return
                     try:
                         clip, frame_hash = state.get_or_create_service().review_clip_path(state.script, scene_index)
-                        if not clip:
-                            raise ValueError('검토할 무음 원본이 없습니다.')
+                        if (not clip or not shown.get('clip_sha256') or clip != shown.get('path')
+                                or frame_hash != shown.get('sha256')):
+                            raise ValueError('미리 본 원본이나 첫 프레임이 변경됐습니다. 원본을 다시 확인하세요.')
                         save_raw_verdict(state.script, state.script.scenes[scene_index], clip,
-                                         frame_hash, decision, note_input.value)
+                                         frame_hash, decision, note_input.value,
+                                         expected_clip_sha256=shown['clip_sha256'])
                         update()
                         safe_notify('무음 원본 판정을 저장했습니다.', type='positive')
                     except (OSError, ValueError) as error:
                         safe_notify(f'원본 판정 실패: {error}', type='negative')
 
                 with ui.row():
-                    request_state['button'] = ui.button('이 장면 Veo 원본 생성', on_click=generate).props('color=amber').bind_enabled_from(
-                    state, 'is_busy', lambda busy, request=request_state, number=scene.scene_number:
-                        not busy and request['allowed'] and not state.has_unapplied_script_draft()
-                        and not state.has_unapplied_first_frame_draft(number))
+                    ui.button('이 장면 Veo 원본 생성', on_click=generate).props('color=amber').bind_visibility_from(
+                        request_state, 'reviewable', lambda reviewable: not reviewable).bind_enabled_from(
+                        state, 'is_busy', lambda busy, request=request_state, number=scene.scene_number:
+                            not busy and request['allowed'] and not state.has_unapplied_script_draft()
+                            and not state.has_unapplied_first_frame_draft(number))
+                    ui.button('저장된 원본 다시 확인', on_click=lambda callback=refresh: callback()).bind_visibility_from(
+                        request_state, 'reviewable').bind_enabled_from(state, 'is_busy', lambda busy: not busy)
                     ui.button('원본 승인', on_click=lambda callback=decide: callback('approved')).props('color=teal').bind_enabled_from(state, 'is_busy', lambda busy: not busy)
                     ui.button('원본 제외', on_click=lambda callback=decide: callback('rejected')).props('flat color=red').bind_enabled_from(state, 'is_busy', lambda busy: not busy)
                 refresh()

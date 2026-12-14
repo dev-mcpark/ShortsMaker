@@ -285,6 +285,10 @@ class VisualReviewTests(unittest.TestCase):
             self.assertEqual(raw_review_status(script, scene, str(clip), frame_hash), 'approved')
             self.assertEqual(len(verified_raw_clip(script, scene, str(clip), frame_hash)), 64)
             with patch('shorts_maker.services.raw_review.VideoFileClip', return_value=fake_video):
+                with self.assertRaisesRegex(ValueError, '원본 파일이 변경'):
+                    save_raw_verdict(script, scene, str(clip), frame_hash, 'rejected', 'Another file',
+                                     expected_clip_sha256='0' * 64)
+                self.assertEqual(raw_review_status(script, scene, str(clip), frame_hash), 'approved')
                 save_raw_verdict(script, scene, str(clip), frame_hash, 'rejected', 'Motion implies demolition')
             self.assertEqual(raw_review_status(script, scene, str(clip), frame_hash), 'rejected')
             with self.assertRaisesRegex(ValueError, 'RAW_CLIP_REVIEW_REQUIRED'):
