@@ -1,6 +1,6 @@
 # Current status
 
-Updated: 2026-12-14. This file owns the active milestone and known limits. Code and tests remain the final evidence.
+Updated: 2026-12-15. This file owns the active milestone and known limits. Code and tests remain the final evidence.
 
 ## Goal and milestones
 
@@ -46,6 +46,8 @@ The November 18 slot produced the Namdaemun review copy, which the owner publish
 | 5. Sustainable publishing and iterative development | First scheduled copy needs improvement after owner review; chat-model comparison/access and billed allocation open; no accepted recurring series | Meet the initial product and operational acceptance above: a usable deployed app and three consecutive accepted private-upload cycles within approved budgets, with evidence-based improvements, verification, and shared handoff after each cycle. Code repairs are allowed and tracked. Continue recurring operations after setup validation. |
 
 ## Current evidence and limits
+
+- **2026-12-15 distinguish a failed scheduled auth check from required reconnection.** Reproduced a transient refresh failure, concurrent-auth lock and local authentication error setting the same persistent reconnection marker as a rejected grant. A failed check now stops the same pending episode before planning and returns a separate recovery message. Only an explicit authorization requirement or a rejected grant sets the persistent marker. Tests exercised the worker stop and Studio's child-result mapping, including a genuine rejected grant and a successful same-episode recovery. All 893 offline tests passed. No live auth, planning, generation or upload ran. The Donhwamun delivery, schedule and monthly reserves matched their saved checks. The queue reported December 16 at 10:06 KST. Studio answered HTTP 200 on the same process, with restart safety still unconfirmed.
 
 - **2026-12-14 keep a raw review tied to the opened clip.** A stale Studio card could save its note on a replacement original. The saved-original recheck shared the generation handler, which could enter production after the cached file disappeared. The card now binds the opened clip and first-frame digests to the review and separates the read-only recheck from the generation button. An isolated browser swapped two copies of the Donhwamun original, refused the stale review, accepted an explicit review after reopening and showed a missing original without starting generation. All 892 offline tests passed. The operating Studio and queue still answered, and the queue confirmed December 16 at 10:06 KST. The operating Studio process was unchanged and restart safety remains unconfirmed. The actual Donhwamun delivery, schedule and reserves matched their saved checks. No paid call, new upload or owner decision ran.
 

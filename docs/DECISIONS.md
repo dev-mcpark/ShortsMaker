@@ -1421,3 +1421,5 @@ The December 9 slot reached the script writer, but its available soundtrack mood
 ## 2026-12-11 — Distinguish rejected YouTube grants from unavailable refresh checks
 
 The saved-auth check returned the same generic result for an invalid grant and an unavailable Google connection. Use the installed OAuth client's structured `invalid_grant` and retryable or transport errors to choose a fixed message. An invalid grant means the saved grant was rejected and does not establish which expiry or revocation rule applied. Keep raw descriptions out of logs and Studio events. Leave the existing account, scope, explicit reauthorization flow and fail-closed upload and spending rules in place.
+
+2026-12-15 update. Carry the distinction into the scheduled planning gate. Missing or rejected authorization keeps the persistent reconnection marker. A busy, unavailable or inconclusive check stops the same pending episode before any planning charge and leaves the previous marker state intact. Report the failed check for explicit recovery. Clear a stored reconnection marker only after a successful noninteractive check.

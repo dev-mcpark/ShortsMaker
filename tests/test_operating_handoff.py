@@ -649,12 +649,14 @@ class OperatingHandoffTests(unittest.TestCase):
 
     def test_studio_planning_auth_failure_is_actionable_and_not_retried(self):
         expected = self.pending_schedule()
-        result = SimpleNamespace(returncode=1, stderr='YOUTUBE_AUTH_REQUIRED: fixture', stdout='')
-        with patch.object(settings, 'paid_production_enabled', True), \
-                patch.object(scheduled_planning.subprocess, 'run', return_value=result) as child:
-            with self.assertRaisesRegex(RuntimeError, 'YOUTUBE_AUTH_REQUIRED'):
-                asyncio.run(scheduled_planning.plan_pending_schedule(self.manager, expected))
-            child.assert_called_once()
+        for code, guidance in (('YOUTUBE_AUTH_REQUIRED', '다시 연결'),
+                               ('YOUTUBE_AUTH_CHECK_UNAVAILABLE', '같은 회차에서 다시 시도')):
+            result = SimpleNamespace(returncode=1, stderr=f'{code}: fixture', stdout='')
+            with self.subTest(code=code), patch.object(settings, 'paid_production_enabled', True), \
+                    patch.object(scheduled_planning.subprocess, 'run', return_value=result) as child:
+                with self.assertRaisesRegex(RuntimeError, f'{code}:.*{guidance}'):
+                    asyncio.run(scheduled_planning.plan_pending_schedule(self.manager, expected))
+                child.assert_called_once()
         self.assertEqual(self.manager.get_schedule(expected['id']), expected)
 
     def setUp(self):
@@ -1105,6 +1107,7 @@ class OperatingHandoffTests(unittest.TestCase):
         asyncio.run(check())
 
     def test_operator_auth_failure_preserves_episode_before_planning(self):
+        from shorts_maker.uploader.youtube_uploader import YouTubeAuthRequired
         record = self.queued_episode()
         before = self.manager.get_schedule(self.schedule['id'])
         episode_before = episode_path(record['id']).read_bytes()
@@ -1120,7 +1123,7 @@ class OperatingHandoffTests(unittest.TestCase):
             return_value=ProductionResult(success=True, review_pending=True, script=script),
         ) as pipeline, patch(
             'shorts_maker.uploader.youtube_uploader.YouTubeUploader.get_authenticated_service',
-            side_effect=RuntimeError('expired consent'),
+            side_effect=YouTubeAuthRequired('expired consent', code='refresh_rejected'),
         ) as auth:
             with self.assertRaisesRegex(RuntimeError, 'YOUTUBE_AUTH_REQUIRED'):
                 asyncio.run(self.manager._execute_pipeline(self.schedule, operator=True))
@@ -1141,6 +1144,31 @@ class OperatingHandoffTests(unittest.TestCase):
         self.assertEqual(after['last_result'], 'script_review_pending')
         self.assertFalse(after['enabled'])
         self.assertFalse(after.get('planning_auth_required'))
+
+    def test_operator_auth_check_unavailable_does_not_mark_reconnect_required(self):
+        from shorts_maker.uploader.youtube_uploader import YouTubeAuthRequired
+
+        record = self.queued_episode()
+        schedule_before = self.manager.filename.read_bytes()
+        ledgers_before = episode_environment(record)[1]
+        with patch.dict(os.environ, {'SHORTSMAKER_EPISODE_ID': record['id']}), patch.object(
+            settings, 'paid_production_enabled', True,
+        ), patch('shorts_maker.services.production_service.ProductionService') as service, patch(
+            'shorts_maker.uploader.youtube_uploader.YouTubeUploader.get_authenticated_service',
+        ) as auth:
+            for error in (YouTubeAuthRequired('private diagnostic', code='refresh_unavailable'),
+                          YouTubeAuthRequired('private diagnostic', code='busy'),
+                          OSError('private diagnostic')):
+                with self.subTest(error=type(error).__name__):
+                    auth.reset_mock(side_effect=True)
+                    auth.side_effect = error
+                    with self.assertRaisesRegex(RuntimeError, 'YOUTUBE_AUTH_CHECK_UNAVAILABLE') as caught:
+                        asyncio.run(self.manager._execute_pipeline(self.schedule, operator=True))
+                    self.assertNotIn('private diagnostic', str(caught.exception))
+                    auth.assert_called_once_with(interactive=False)
+        service.assert_not_called()
+        self.assertEqual(self.manager.filename.read_bytes(), schedule_before)
+        self.assertEqual(episode_environment(record)[1], ledgers_before)
 
     def test_interrupted_planning_remains_unverified_and_cannot_be_submitted_again(self):
         record = self.queued_episode()

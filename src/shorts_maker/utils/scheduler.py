@@ -979,7 +979,13 @@ class ScheduleManager:
                 from shorts_maker.uploader.youtube_uploader import YouTubeAuthRequired, YouTubeUploader
                 try:
                     await asyncio.to_thread(YouTubeUploader().get_authenticated_service, interactive=False)
-                except Exception:
+                except Exception as error:
+                    if (not isinstance(error, YouTubeAuthRequired)
+                            or error.code not in {'auth_required', 'refresh_rejected'}):
+                        raise RuntimeError(
+                            'YOUTUBE_AUTH_CHECK_UNAVAILABLE: 저장된 YouTube 업로드 인증을 확인하지 못했습니다. '
+                            '연결이나 다른 인증 작업 상태를 확인한 뒤 같은 회차에서 다시 확인하세요.'
+                        ) from None
                     self.update_schedule(schedule['id'], {'planning_auth_required': True})
                     raise YouTubeAuthRequired(
                         'YOUTUBE_AUTH_REQUIRED: 유료 기획 전에 YouTube 업로드 계정을 다시 연결하세요. '
