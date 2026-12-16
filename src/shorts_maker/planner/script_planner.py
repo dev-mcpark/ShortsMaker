@@ -22,7 +22,7 @@ from shorts_maker.services.openai_models import (
 from shorts_maker.utils.paid_gate import require_paid_production_enabled
 from shorts_maker.services.openai_budget import OpenAIBudgetExceeded, reserve_openai_chat
 from shorts_maker.services.script_store import save_script_copy
-from shorts_maker.planner.script_validator import ScriptValidator
+from shorts_maker.planner.script_validator import NO_VEO_STORY, ScriptValidator
 from shorts_maker.utils.source_manager import SourceManager
 from shorts_maker.planner.models import VideoScene, ShortsScript, ArticleContent, ContentAnalysis, TopicCandidate, ScriptGenerationContext
 from shorts_maker.planner.content_extractor import ContentExtractor
@@ -496,7 +496,7 @@ class ScriptPlanner:
                 'enriched_info': enriched_info
             }
             script = await self._write_script(selection)
-            final_script = await self._validate_and_save(script, selection)
+            final_script = await self._validate_and_save(script, selection, report_veo_rejection=True)
             if final_script:
                 self._save_history(selection['title'], selection['url'])
             context = ScriptGenerationContext(source_item=selection)
@@ -589,7 +589,9 @@ class ScriptPlanner:
         self.logger.error("Failed to generate a valid script after retries.")
         return None, None
 
-    async def _validate_and_save(self, script: ShortsScript, selection: Dict) -> Optional[ShortsScript]:
+    async def _validate_and_save(
+        self, script: ShortsScript, selection: Dict, *, report_veo_rejection: bool = False,
+    ) -> Optional[ShortsScript]:
         """Helper to validate script and save to disk if valid."""
         source_text = (selection.get("content") or "").strip()
         if not source_text:
@@ -636,14 +638,11 @@ class ScriptPlanner:
         if validation.reason == "validation_error":
             raise RuntimeError("각본 검증 응답을 확인할 수 없습니다.")
 
-        # Simple Retry Loop for the SAME topic if validation fails (Optional optimization)
-        # For now, if invalid, we return None to trigger topic switch in RSS mode.
-        # In Direct URL mode, we might want to retry generation on the same URL?
-        # Let's keep it simple: Single validation check.
-
         if not validation.is_valid:
             self.logger.warning(f"❌ Script rejected. Reason: {validation.reason}")
             self.logger.info(f"Validation Feedback: {validation.feedback}")
+            if report_veo_rejection and validation.reason.strip().lower() == NO_VEO_STORY:
+                raise ValueError('VEO_STORY_UNSUITABLE: 저장된 대본 검증에서 Veo 도입·답 장면이 미통과했습니다. 다른 기사를 선택하세요.')
             return None
 
         self.logger.info(f"🎉 Script Validated!")

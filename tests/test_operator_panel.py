@@ -163,7 +163,7 @@ class OperatorPanelTests(IsolatedAsyncioTestCase):
         with self.client, patch.object(operator_panel, 'plan_pending_schedule', new_callable=AsyncMock) as plan:
             await refresh()
             await asyncio.sleep(0)
-            self.assertIn('도입과 답의 원문 근거가 부족했습니다', self.text(root))
+            self.assertIn('Veo 도입·답 장면 기준을 통과하지 못했습니다', self.text(root))
             self.assertNotIn('같은 회차 기획 재개', self.text(root))
             self.click('다른 기사 지정 또는 RSS로 변경')
             field = next(widget for widget in self.client.elements.values()

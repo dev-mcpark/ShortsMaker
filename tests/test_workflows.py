@@ -18,7 +18,7 @@ from shorts_maker.gui.components.planning_tab import estimate_new_visual_cost
 from shorts_maker.gui.state.app_state import AppState
 from shorts_maker.planner.models import ScriptGenerationContext, ShortsScript, TopicCandidate
 from shorts_maker.planner.script_planner import ScriptPlanner
-from shorts_maker.planner.script_validator import ScriptValidator
+from shorts_maker.planner.script_validator import ScriptValidator, ValidationResult
 from shorts_maker.services.production_service import (
     ProductionPhase, ProductionResult, ProductionService, source_credited_description,
 )
@@ -1102,6 +1102,44 @@ class WorkflowTests(unittest.TestCase):
         planner.content_analyzer.analyze_content.return_value = None
         result, _ = asyncio.run(planner.plan_content(direct_url=url))
         self.assertIs(result, script)
+
+    def test_direct_veo_rejection_is_reported_after_saving_the_exact_review(self):
+        planner = object.__new__(ScriptPlanner)
+        planner.logger = Mock()
+        planner.generation_mode = 'video'
+        planner._validate_url = Mock(return_value=True)
+        planner._save_history = Mock()
+        source_url = 'https://example.com/underground'
+        source_text = 'The exhibitions share an underground passage.'
+        article = SimpleNamespace(word_count=120, title='Exhibitions', main_text=source_text,
+                                  quotes=[], headings=[], captions=[])
+        planner.content_extractor = SimpleNamespace(fetch_enhanced_article=Mock(return_value=article))
+        planner.content_analyzer = SimpleNamespace(analyze_content=AsyncMock(return_value=SimpleNamespace(
+            story_fit=True, story_fit_evidence=source_text, core_message='Passage', visual_keywords=[])))
+        planner.content_enricher = SimpleNamespace(enrich_content=AsyncMock(return_value=[]))
+        script = ShortsScript(
+            title='지하 전시관', description='', tags=[], mood='calm', style='news',
+            source_name='Source', source_url=source_url, generation_mode='video',
+            scenes=[dict(scene_number=1, visual_description='Entrance', script_text='입구가 있습니다.')],
+        )
+        planner._write_script = AsyncMock(return_value=script)
+        review = ValidationResult(is_valid=False, reason='no_veo_story', score=65,
+                                  feedback='The entrance does not establish the passage.')
+        planner.validator = SimpleNamespace(validate_script=AsyncMock(return_value=review))
+
+        with tempfile.TemporaryDirectory() as directory:
+            planner.script_output_dir = directory
+            with self.assertRaisesRegex(ValueError, '^VEO_STORY_UNSUITABLE:'):
+                asyncio.run(planner.plan_content(direct_url=source_url))
+            request_path, = Path(directory).glob('reviews/*.request.json')
+            verdict_path, = Path(directory).glob('reviews/*.verdict.json')
+            self.assertEqual(json.loads(request_path.read_text())['script'], script.model_dump())
+            self.assertEqual(json.loads(verdict_path.read_text()), review.model_dump(exclude_none=True))
+            planner.validator.validate_script.return_value = review.model_copy(update={'reason': 'validation_error'})
+            with self.assertRaisesRegex(RuntimeError, '검증 응답을 확인할 수 없습니다'):
+                asyncio.run(planner.plan_content(direct_url=source_url))
+        self.assertEqual(planner._write_script.await_count, 2)
+        planner._save_history.assert_not_called()
 
     def test_rss_analysis_failure_stops_before_another_paid_selection(self):
         planner = object.__new__(ScriptPlanner)

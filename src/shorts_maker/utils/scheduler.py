@@ -1142,7 +1142,7 @@ class ScheduleManager:
                 })
                 self.logger.warning("No usable source before model planning; waiting for the same episode's source.")
                 return
-            # This exact editorial rejection occurs after a known analysis result, before the writer request.
+            # A confirmed Veo rejection at source analysis or script review allows a new lead.
             if (operator and article_url and article_url == episode_source_url(schedule) and not result.success
                     and not result.video_path and (result.error or '').startswith('PLANNING_UNVERIFIED: VEO_STORY_UNSUITABLE:')):
                 self.update_schedule(schedule['id'], {

@@ -428,10 +428,10 @@ def render_operator_panel(state, manager, schedule, on_attached, *, open_budget=
                 'text-sm text-amber-200').props('role=alert')
         if rejected := data.get('rejected_episode_source_urls'):
             if data.get('episode_source_url') in rejected:
-                ui.label('선택한 기사에는 Veo로 보여줄 도입과 답의 원문 근거가 부족했습니다. '
+                ui.label('선택한 소재는 Veo 도입·답 장면 기준을 통과하지 못했습니다. '
                          '다른 기사 지정 또는 RSS로 변경한 뒤 남은 예산에서 같은 회차를 이어갈 수 있습니다.').classes(
                     'text-sm text-amber-200').props('role=alert')
-            ui.label(f'Veo 기준에서 제외된 기사 {len(rejected)}건 · 기존 분석 예약액은 장부에 남습니다.').classes(
+            ui.label(f'Veo 기준에서 제외된 기사 {len(rejected)}건 · 기존 기획 예약액은 장부에 남습니다.').classes(
                 'text-xs text-slate-300')
         if blockers := data.get('planning_monthly_blockers'):
             for blocker in blockers:
