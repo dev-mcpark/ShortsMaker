@@ -9,9 +9,11 @@ from shorts_maker.planner.script_planner import ScriptPlanner
 from shorts_maker.services import google_budget, openai_budget
 from shorts_maker.services.monthly_opening import MonthOpeningRequired
 from shorts_maker.services.operating_budget import (
-    default_episode_caps, episode_new_visual_plan, episode_video_spec, episode_visual_limits,
+    default_episode_caps, episode_new_visual_plan, episode_path, episode_video_spec, episode_visual_limits,
 )
-from shorts_maker.services.operating_status import operator_status, schedule_sha256
+from shorts_maker.services.operating_status import (
+    episode_source_url, operator_status, rejected_episode_source_urls, schedule_sha256,
+)
 from shorts_maker.services.visual_cost import minimum_planning_video_scenes, minimum_planning_visuals
 from shorts_maker.utils.config import PROJECT_ROOT, settings
 from shorts_maker.utils.logger import get_logger
@@ -89,6 +91,28 @@ def planning_preflight(manager, expected: dict) -> dict:
     return room
 
 
+def _saved_source_rejection(manager, expected: dict) -> bool:
+    source = episode_source_url(expected)
+    if not source:
+        return False
+    try:
+        current = manager.get_schedule(expected['id'])
+        if (not current or current.get('review_operator') != 'agent' or current.get('enabled')
+                or current.get('last_result') != 'operator_pending'
+                or current.get('run_count') != expected.get('run_count')
+                or current.get('scheduled_for') != expected.get('scheduled_for')
+                or episode_source_url(current) != source
+                or source not in rejected_episode_source_urls(current)):
+            return False
+        episode_id = current.get('last_episode_id')
+        if not episode_id or expected.get('last_episode_id') not in (None, episode_id):
+            return False
+        pending = episode_path(episode_id).with_suffix('.operation.pending.json')
+        return not (pending.exists() or pending.is_symlink())
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
 async def plan_pending_schedule(manager, expected: dict) -> dict:
     await asyncio.to_thread(planning_preflight, manager, expected)
     command = [sys.executable, str(PROJECT_ROOT / 'scripts/operate_schedule.py'),
@@ -104,6 +128,11 @@ async def plan_pending_schedule(manager, expected: dict) -> dict:
             raise RuntimeError(
                 'YOUTUBE_AUTH_CHECK_UNAVAILABLE: 지금은 저장된 YouTube 인증을 확인할 수 없습니다. '
                 '네트워크나 다른 인증 작업 상태를 확인한 뒤 같은 회차에서 다시 시도하세요.'
+            )
+        if await asyncio.to_thread(_saved_source_rejection, manager, expected):
+            raise RuntimeError(
+                '선택한 소재가 Veo 도입·답 장면 기준을 통과하지 못했습니다. '
+                '현재 회차 상태·연결에서 다른 기사 지정 또는 RSS로 변경을 선택하세요.'
             )
         raise RuntimeError(f'예약 기획이 중단됐습니다(종료 {result.returncode}). 회차 상태와 운영 기록을 확인하세요. 자동 재시도하지 않습니다.')
     current = manager.get_schedule(expected['id'])

@@ -659,6 +659,47 @@ class OperatingHandoffTests(unittest.TestCase):
                 child.assert_called_once()
         self.assertEqual(self.manager.get_schedule(expected['id']), expected)
 
+    def test_studio_reports_saved_veo_rejection_only_for_the_completed_same_run(self):
+        record = self.queued_episode()
+        sid = self.schedule['id']
+        url = 'https://example.com/underground'
+        expected = self.manager.set_pending_episode_source(
+            sid, url, expected_schedule_sha256=schedule_sha256(self.manager.get_schedule(sid)))
+        pending = episode_path(record['id']).with_suffix('.operation.pending.json')
+        for outcome, guidance in (
+            ('rejected', '다른 기사 지정 또는 RSS로 변경'),
+            ('first_attempt', '다른 기사 지정 또는 RSS로 변경'),
+            ('unverified', '운영 기록을 확인'),
+            ('different_run', '운영 기록을 확인'),
+            ('other_source', '운영 기록을 확인'),
+        ):
+            with self.subTest(outcome=outcome):
+                start = self.manager.update_schedule(sid, {
+                    **expected, 'episode_source_rejections': None,
+                    'last_episode_id': None if outcome == 'first_attempt' else record['id'],
+                })
+
+                def child(*args, **kwargs):
+                    if outcome == 'unverified':
+                        pending.write_text('{}')
+                    rejection = 'https://example.com/other' if outcome == 'other_source' else url
+                    self.manager.update_schedule(sid, {
+                        'last_episode_id': record['id'],
+                        'run_count': expected['run_count'] + (outcome == 'different_run'),
+                        'episode_source_rejections': {'episode_id': record['id'], 'urls': [rejection]},
+                    })
+                    return SimpleNamespace(returncode=1, stderr='RuntimeError: 각본 제작 중단: operator_pending',
+                                           stdout='')
+
+                with patch.object(settings, 'paid_production_enabled', True), patch.object(
+                        scheduled_planning.subprocess, 'run', side_effect=child) as run:
+                    with self.assertRaisesRegex(RuntimeError, guidance):
+                        asyncio.run(scheduled_planning.plan_pending_schedule(self.manager, start))
+                    run.assert_called_once()
+                if outcome == 'unverified':
+                    self.assertEqual(pending.read_text(), '{}')
+                    pending.unlink()
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

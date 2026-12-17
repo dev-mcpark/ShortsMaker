@@ -1,6 +1,6 @@
 # Current status
 
-Updated: 2026-12-16. This file owns the active milestone and known limits. Code and tests remain the final evidence.
+Updated: 2026-12-17. This file owns the active milestone and known limits. Code and tests remain the final evidence.
 
 ## Goal and milestones
 
@@ -46,6 +46,8 @@ The November 18 slot produced the Namdaemun review copy, which the owner publish
 | 5. Sustainable publishing and iterative development | First scheduled copy needs improvement after owner review; chat-model comparison/access and billed allocation open; no accepted recurring series | Meet the initial product and operational acceptance above: a usable deployed app and three consecutive accepted private-upload cycles within approved budgets, with evidence-based improvements, verification, and shared handoff after each cycle. Code repairs are allowed and tracked. Continue recurring operations after setup validation. |
 
 ## Current evidence and limits
+
+- **2026-12-17 show the next action immediately after a saved Veo rejection.** Reproduced the Studio launcher showing a generic exit error even though the child had recorded a confirmed article exclusion and returned the same episode to source selection. Studio now directs the operator to choose another article or RSS when the saved rejection matches the selected article and slot and the child has cleared its operation marker. All 895 offline tests passed, including a rejection on the first attempt, an existing episode, a changed slot, a different article and an unresolved operation. The December 16 schedule, both budgets and the Donhwamun video digest matched the prior readback. Both LaunchAgents are running and Studio answered HTTP 200. Its older running revision lacks the all-session restart check, so applying the current Studio code awaits a safe restart.
 
 - **2026-12-16 run scheduled planning through operating Studio and retain a verified Veo rejection.** The queue handed off the 10:06 KST slot on time. The noninteractive YouTube check returned ready. Studio opened the selected [Gwanghwamun exhibition article](https://mediahub.seoul.go.kr/archives/2020301) and ran analysis, writing and validation. The recorded 65-point verdict found that the opening's step toward the stairs did not show the question about moving between the exhibitions underground. The episode reserved **OpenAI $0.124823 and Google ₩0**. It has no approved script, unresolved operation, media or upload. The existing runtime recorded a generic failed result. The planner now reports an explicit Veo rejection after saving the original request and verdict. For an explicitly selected episode article, the scheduler uses the existing same-episode source replacement path and the Studio card shows why the article was excluded. Unverified responses remain stopped. The regression reproduced the lost reason before the fix. All 894 offline tests passed, including the same-episode handoff and reopened Studio replacement control. The actual failed episode and Donhwamun delivery remain intact. This change awaits safe activation of the new Studio UI. [Local brief](../outputs/evaluation/operating_slot_20261216/editorial_preflight.md) · [Local readback](../outputs/evaluation/operating_slot_20261216/readback.json).
 
