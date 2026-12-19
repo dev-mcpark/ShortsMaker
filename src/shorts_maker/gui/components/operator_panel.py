@@ -44,12 +44,20 @@ def render_operator_panel(state, manager, schedule, on_attached, *, open_budget=
             return
         prefill = state.planning_url if state.planning_source_mode == '직접 URL 입력' else ''
         initial = episode_source_url(schedule) or prefill
-        if initial in rejected_episode_source_urls(schedule):
+        rejected_sources = rejected_episode_source_urls(schedule)
+        if initial in rejected_sources:
             initial = ''
         with ui.dialog() as dialog, ui.card().classes('w-full max-w-xl'):
             ui.label('이번 회차 기사 지정').classes('text-lg font-bold')
             ui.label('원문을 읽고 확인한 공개 기사 주소를 입력하세요. 빈칸으로 저장하면 이번 회차에서 RSS로 소재를 찾습니다.').classes('text-sm')
             ui.label('이 선택은 이번 회차에 저장됩니다. 기획은 별도의 비용 확인을 거쳐 시작합니다.').classes('text-sm')
+            excluded_links = [source for source in rejected_sources if SourceManager.is_allowed_url(source)]
+            if excluded_links:
+                with ui.expansion('이번 회차에서 제외된 기사', icon='history').classes('w-full'):
+                    with ui.column().classes('w-full gap-1'):
+                        for source in excluded_links:
+                            ui.link(source, source, new_tab=True).props('rel="noopener noreferrer"').classes(
+                                'text-sm text-teal-200 break-all min-h-[44px] inline-flex items-center')
             url = ui.input('이번 회차 기사 URL', value=initial).props('maxlength=4096').classes('w-full')
             notice = ui.label().classes('text-sm text-amber-200 break-words').props('role=alert')
 

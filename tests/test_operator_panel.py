@@ -154,10 +154,11 @@ class OperatorPanelTests(IsolatedAsyncioTestCase):
     async def test_reopened_veo_source_rejection_offers_replacement_before_new_planning(self):
         self.pending()
         rejected = 'https://example.com/announcement'
+        rejected_after_review = 'https://example.com/only-a-still'
         sid = self.schedule['id']
         self.schedule = self.manager.update_schedule(sid, {
             'episode_source_url': rejected, 'episode_source_run_count': self.schedule['run_count'],
-            'episode_source_rejections': {'episode_id': self.episode['id'], 'urls': [rejected]},
+            'episode_source_rejections': {'episode_id': self.episode['id'], 'urls': [rejected, rejected_after_review]},
         })
         root, refresh = self.render()
         with self.client, patch.object(operator_panel, 'plan_pending_schedule', new_callable=AsyncMock) as plan:
@@ -165,7 +166,13 @@ class OperatorPanelTests(IsolatedAsyncioTestCase):
             await asyncio.sleep(0)
             self.assertIn('Veo 도입·답 장면 기준을 통과하지 못했습니다', self.text(root))
             self.assertNotIn('같은 회차 기획 재개', self.text(root))
+            before = self.manager.filename.read_bytes()
             self.click('다른 기사 지정 또는 RSS로 변경')
+            links = [element for element in self.client.elements.values()
+                     if element._props.get('href') in {rejected, rejected_after_review}]
+            self.assertEqual({link._props['href'] for link in links}, {rejected, rejected_after_review})
+            self.assertTrue(all(link._props.get('target') == '_blank' for link in links))
+            self.assertEqual(self.manager.filename.read_bytes(), before)
             field = next(widget for widget in self.client.elements.values()
                          if widget._props.get('label') == '이번 회차 기사 URL')
             self.assertEqual(field.value, '')
@@ -182,7 +189,12 @@ class OperatorPanelTests(IsolatedAsyncioTestCase):
         await asyncio.sleep(0)
         self.assertIn('같은 회차 기획 재개', self.text(root))
         self.assertIn('https://example.com/source-with-motion', self.text(root))
-        self.assertIn('Veo 기준에서 제외된 기사 1건', self.text(root))
+        self.assertIn('Veo 기준에서 제외된 기사 2건', self.text(root))
+        previous_elements = set(self.client.elements)
+        with self.client:
+            self.click('이번 회차 기사 지정')
+        self.assertTrue(any(element._props.get('href') == rejected for key, element in self.client.elements.items()
+                            if key not in previous_elements))
 
     async def test_bound_music_draft_opens_existing_text_after_explicit_confirmation(self):
         from shorts_maker.services.work_drafts import WriterSource, read_work_draft, saved_work_drafts, save_work_draft

@@ -1,6 +1,6 @@
 # Current status
 
-Updated: 2026-12-17. This file owns the active milestone and known limits. Code and tests remain the final evidence.
+Updated: 2026-12-19. This file owns the active milestone and known limits. Code and tests remain the final evidence.
 
 ## Goal and milestones
 
@@ -46,6 +46,8 @@ The November 18 slot produced the Namdaemun review copy, which the owner publish
 | 5. Sustainable publishing and iterative development | First scheduled copy needs improvement after owner review; chat-model comparison/access and billed allocation open; no accepted recurring series | Meet the initial product and operational acceptance above: a usable deployed app and three consecutive accepted private-upload cycles within approved budgets, with evidence-based improvements, verification, and shared handoff after each cycle. Code repairs are allowed and tracked. Continue recurring operations after setup validation. |
 
 ## Current evidence and limits
+
+- **2026-12-19 show excluded article links when choosing a new source.** The replacement dialog omitted previously excluded articles even when Studio had saved their URLs. The current episode's source dialog now links to those articles, including after saving and reopening a replacement. All 895 offline tests passed. The native regression checks the links, the saved schedule and the separate planning confirmation. The operating Studio started on the December 17 revision `b796015` and answered HTTP 200. The independent queue registered December 23 at 10:06 KST.
 
 - **2026-12-17 show the next action immediately after a saved Veo rejection.** Reproduced the Studio launcher showing a generic exit error even though the child had recorded a confirmed article exclusion and returned the same episode to source selection. Studio now directs the operator to choose another article or RSS when the saved rejection matches the selected article and slot and the child has cleared its operation marker. All 895 offline tests passed, including a rejection on the first attempt, an existing episode, a changed slot, a different article and an unresolved operation. The December 16 schedule, both budgets and the Donhwamun video digest matched the prior readback. Both LaunchAgents are running and Studio answered HTTP 200. Its older running revision lacks the all-session restart check, so applying the current Studio code awaits a safe restart.
 
