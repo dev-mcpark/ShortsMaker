@@ -480,8 +480,12 @@ def render_operator_panel(state, manager, schedule, on_attached, *, open_budget=
             ui.label('사용자 재평가로 수정 대본을 채택했습니다. 이전 모델 미통과 기록은 보관되어 있습니다.').classes(
                 'text-xs text-slate-300')
         if budget := data.get('budget'):
-            ui.label(f'Google 회차 누적 예약 ₩{budget["google_new_reserved_krw"]:,} · 전체 상한까지 여유 ₩{budget["google_remaining_krw"]:,}').classes('text-xs text-teal-200')
-            ui.label(f'OpenAI 회차 누적 예약 ${budget["openai_new_reserved_usd"]:.6f} · 전체 상한까지 여유 ${budget["openai_remaining_usd"]:.6f}').classes('text-xs text-teal-200')
+            ui.label(f'Google 한도 계산에 포함된 예약 ₩{budget["google_new_reserved_krw"]:,}'
+                     f' · 회차 한도 잔여 ₩{budget["google_remaining_krw"]:,}').classes('text-xs text-teal-200')
+            ui.label(f'OpenAI 한도 계산에 포함된 예약 ${budget["openai_new_reserved_usd"]:.6f}'
+                     f' · 회차 한도 잔여 ${budget["openai_remaining_usd"]:.6f}').classes('text-xs text-teal-200')
+            ui.label('회차 시작 이후 장부에 추가된 예약을 합산합니다. 다른 작업의 비용은 예약 내역에서 귀속을 확인하세요.').classes(
+                'text-xs text-slate-400')
         if schedule.get('review_operator') == 'agent' and schedule.get('last_episode_id'):
             render_episode_reservation_panel(partial(episode_reservation_snapshot, manager, schedule))
         ui.label('전체 회차 여유는 새 지출 허가가 아닙니다. 월 잔액과 별도 비교·검증 범위 중 더 작은 한도 및 소진된 호출 횟수를 함께 적용합니다.').classes('text-xs text-slate-400')

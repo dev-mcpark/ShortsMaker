@@ -1,6 +1,7 @@
 """Read-only details for the conservative difference from an episode baseline."""
 
 import sqlite3
+from collections import Counter
 
 from nicegui import run, ui
 
@@ -21,6 +22,10 @@ GOOGLE_STATUS = {
 }
 
 
+def _format_amount(provider: str, reserved: int) -> str:
+    return f'₩{reserved:,}' if provider == 'google' else f'${reserved / 1_000_000:.6f}'
+
+
 def render_episode_reservation_panel(read_snapshot, *, archived: bool = False):
     snapshot = None
     error = ''
@@ -33,14 +38,22 @@ def render_episode_reservation_panel(read_snapshot, *, archived: bool = False):
         elif error:
             ui.label(error).classes('text-xs text-amber-200 break-words').props('role=alert')
         elif snapshot is not None:
+            scope_totals = Counter()
+            if not archived:
+                for request in snapshot['requests']:
+                    scope_totals[request['provider'], request['scope']] += request['reserved']
             for provider, name in (('google', 'Google · 미국 태평양 시간'), ('openai', 'OpenAI · UTC')):
                 ui.label(name).classes('text-xs font-semibold text-slate-200')
                 rows = snapshot['summary'][provider]
+                if rows and not archived:
+                    amounts = (f'{label} {_format_amount(provider, scope_totals[provider, scope])}'
+                               for scope, label in (('this_episode', '이 회차'), ('other_episode', '다른 회차'),
+                                                    ('unattributed', '귀속 미기록')))
+                    ui.label(' · '.join(amounts)).classes('text-xs text-teal-200 break-words')
                 if not rows:
                     ui.label('이 회차로 귀속이 기록된 예약 없음' if archived else '기준 이후 새 예약 없음').classes('text-xs text-slate-400')
                 for row in rows:
-                    amount = (f'₩{row["reserved"]:,}' if provider == 'google'
-                              else f'${row["reserved"] / 1_000_000:.6f}')
+                    amount = _format_amount(provider, row['reserved'])
                     status = GOOGLE_STATUS.get(row['status'], row['status']) if provider == 'google' else '결과 미기록'
                     day = row['day'] or '날짜 확인 필요'
                     tail = f'{row["model"]} · {status} · {row["requests"]}건 · {amount}'

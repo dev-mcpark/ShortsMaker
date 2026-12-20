@@ -1033,8 +1033,9 @@ class OperatorPanelTests(IsolatedAsyncioTestCase):
         with self.client:
             await refresh()
         await asyncio.sleep(0)
-        self.assertIn('Google 회차 누적 예약 ₩240', self.text(root))
-        self.assertIn('전체 상한까지 여유 ₩2,760', self.text(root))
+        self.assertIn('Google 한도 계산에 포함된 예약 ₩240', self.text(root))
+        self.assertIn('회차 한도 잔여 ₩2,760', self.text(root))
+        self.assertIn('회차 시작 이후 장부에 추가된 예약을 합산', self.text(root))
         self.assertIn('새 지출 허가가 아닙니다', self.text(root))
         self.assertEqual(operator_status(self.schedule)['budget']['google_new_reserved_krw'], 240)
         self.assertEqual(before, [p.read_bytes() for p in paths])
@@ -1072,6 +1073,8 @@ class OperatorPanelTests(IsolatedAsyncioTestCase):
             await asyncio.sleep(0)
             await self.click_and_wait('예약 내역 조회', 'refresh')
             await asyncio.sleep(0)
+            self.assertIn('이 회차 ₩240 · 다른 회차 ₩240 · 귀속 미기록 ₩0', self.text(root))
+            self.assertIn('이 회차 $0.003000 · 다른 회차 $0.000000 · 귀속 미기록 $0.006000', self.text(root))
             with patch('nicegui.ui.download.content') as download:
                 self.click('비용 대조용 요청 CSV 내려받기')
             blob, filename = download.call_args.args
