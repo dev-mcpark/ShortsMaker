@@ -88,11 +88,16 @@ def render_episode_writer_draft(state, manager, schedule):
 
 def render_work_drafts_panel(state, on_restored):
     opened = {'value': False}
+    latest_view = None
+
     @ui.refreshable
     def panel():
+        nonlocal latest_view
         key = state.script_editor_key()
         with ui.expansion('저장된 작업 초안', icon='save_as', value=opened['value'],
-                          on_value_change=lambda event: opened.update(value=event.value)).classes('w-full') as view:
+                          on_value_change=lambda event: opened.update(value=event.value)).props(
+                              'tabindex=-1 aria-label="저장된 작업 초안"').classes('w-full') as view:
+            latest_view = view
             ui.label('미완성 JSON과 첫 프레임 경로·검토 메모를 사본당 2 MiB까지 보관합니다. 입력만으로 자동 저장되지는 않습니다.').classes('text-xs text-slate-300')
             ui.label('형식 문제로 중단된 모델 각본도 미적용 초안으로 보관됩니다. 목록을 새로고침한 뒤 대본 제목이나 오류 안내의 끝번호로 찾으세요.').classes('text-xs text-slate-400')
             ui.label('소재 방식·입력 중인 URL·RSS 분야도 함께 저장합니다. 복원해도 기사 조회·기획을 자동 실행하지 않습니다.').classes('text-xs text-slate-400')
@@ -172,5 +177,23 @@ def render_work_drafts_panel(state, on_restored):
             ui.button('초안 목록 새로고침', on_click=lambda: safe_refresh(panel)).props('flat').bind_enabled_from(
                 state, 'is_busy', lambda busy: not busy)
             ui.label('각본·장면 승인, 게시 입력, 실행·예산 권한은 이 사본에 포함하지 않습니다. 적용한 대본 파일 저장과도 별개입니다.').classes('text-xs text-slate-400')
+
+    async def reveal():
+        if state.is_busy or latest_view is None or latest_view.is_deleted:
+            return
+        opened['value'] = True
+        try:
+            await panel.refresh()
+        except RuntimeError:
+            return
+        if not latest_view.is_deleted:
+            ui.run_javascript(f'''
+                requestAnimationFrame(() => {{
+                    const panel = document.getElementById('c{latest_view.id}');
+                    panel?.focus({{preventScroll: true}});
+                    panel?.scrollIntoView({{block: 'start', inline: 'nearest'}});
+                }});
+            ''')
+
     panel()
-    return panel
+    return panel, reveal

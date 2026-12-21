@@ -360,6 +360,12 @@ def render_planning_tab(state: 'AppState', on_reviewed=None) -> None:
                         'text-xs text-amber-100 break-all').props('role=alert')
                     ui.label('원인을 확인한 뒤 진행하세요. 다시 생성하면 새 API 비용이 발생할 수 있습니다.').classes(
                         'text-xs text-slate-400')
+                    async def open_saved_work_drafts():
+                        await reveal_drafts()
+
+                    ui.button('저장된 작업 초안 보기', on_click=open_saved_work_drafts).props(
+                        'outline icon=folder_open').classes('min-h-[44px]').bind_enabled_from(
+                            state, 'is_busy', lambda busy: not busy)
 
             # 저장된 각본 불러오기
             with ui.element('div').classes('w-full rounded-xl bg-slate-900/60 border border-slate-600 p-4'):
@@ -439,7 +445,7 @@ def render_planning_tab(state: 'AppState', on_reviewed=None) -> None:
                 update_candidates_panel()
                 feedback_section.visible = state.script_context is not None
 
-            draft_panel = render_work_drafts_panel(state, restore_draft_view)
+            draft_panel, reveal_drafts = render_work_drafts_panel(state, restore_draft_view)
             render_review_recovery(state, restore_draft_view)
 
             # JSON 편집기 (고급)

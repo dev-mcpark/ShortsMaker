@@ -301,6 +301,29 @@ class WorkDraftUiTests(IsolatedAsyncioTestCase):
         await asyncio.sleep(0)
         await asyncio.sleep(0)
 
+    async def test_planning_failure_opens_fresh_saved_drafts_without_replacing_current_work(self):
+        self.state = AppState(script=script(), final_video_path='keep.mp4')
+        self.state.remember_script_draft(self.state.script_editor_key(), '{unfinished')
+        root = self.render()
+        source = work_drafts.WriterSource(source_url='https://example.com/article', excerpt='작성 당시 문장')
+        path = work_drafts.save_work_draft(None, '{"title":"보관된 응답","mood":null}', {}, writer_source=source)
+        before = path.read_bytes()
+        self.state.last_error = f'BGM_SELECTION_REQUIRED: 끝번호 {path.stem[-8:]} 초안을 열어 보세요.'
+        with self.client, patch.object(self.state, 'get_or_create_service') as generator:
+            before_click = asyncio.all_tasks()
+            self.click(root, '저장된 작업 초안 보기')
+            tasks = [task for task in asyncio.all_tasks() - before_click if 'open_saved_work_drafts' in task.get_name()]
+            self.assertTrue(tasks)
+            await asyncio.wait_for(asyncio.gather(*tasks), timeout=3)
+            generator.assert_not_called()
+        self.assertTrue(self.field(root, '저장된 작업 초안').value)
+        choice = self.field(root, '저장된 작업 초안 검색')
+        self.assertIn(path.name, choice.options)
+        self.assertIsNone(choice.value)
+        self.assertEqual(self.state.script_editor_text(), '{unfinished')
+        self.assertEqual(self.state.final_video_path, 'keep.mp4')
+        self.assertEqual(path.read_bytes(), before)
+
     async def test_writer_source_preview_is_read_only_and_legacy_evidence_is_not_inferred(self):
         self.state = AppState(script=script(), final_video_path='keep.mp4')
         self.state.remember_script_draft(self.state.script_editor_key(), '{unfinished')

@@ -1,6 +1,6 @@
 # Current status
 
-Updated: 2026-12-20. This file owns the active milestone and known limits. Code and tests remain the final evidence.
+Updated: 2026-12-21. This file owns the active milestone and known limits. Code and tests remain the final evidence.
 
 ## Goal and milestones
 
@@ -46,6 +46,8 @@ The November 18 slot produced the Namdaemun review copy, which the owner publish
 | 5. Sustainable publishing and iterative development | First scheduled copy needs improvement after owner review; chat-model comparison/access and billed allocation open; no accepted recurring series | Meet the initial product and operational acceptance above: a usable deployed app and three consecutive accepted private-upload cycles within approved budgets, with evidence-based improvements, verification, and shared handoff after each cycle. Code repairs are allowed and tracked. Continue recurring operations after setup validation. |
 
 ## Current evidence and limits
+
+- **2026-12-21 open saved work drafts from a planning stop.** The December 19 model response with an unsupported soundtrack mood is present as an unapplied draft on disk. The planning error showed its suffix, while the draft panel could still contain the list from before the response was saved. The error card now opens and refreshes the draft list in one action. All 896 offline tests passed. The native Studio regression saves a draft after rendering the page, then verifies that the refreshed list includes it and the current edited text and video selection are preserved. Opening the list leaves draft selection and restoration explicit. The independent queue still lists December 23 at 10:06 KST.
 
 - **2026-12-20 distinguish episode attribution from the total used by the cap.** The live December 16 card displayed **$0.307501** as the episode's OpenAI reservation. The local ledger shows three requests carrying that episode's ID totaling **$0.124823**. Eight additional rows without an episode ID, recorded on December 19, totaled **$0.182678**. The exact ledger bridge balances against the saved December 16 readback. The reservation detail now shows subtotals by attribution, and the card labels the figure used to calculate the cap. The conservative formula still includes all post-baseline reservations. The December 16 slot has zero remaining under that formula. The current December monthly OpenAI reservation room is **$0.294274** at this check. These figures are local reservations. The provider's billed allocation remains open. [Private ledger bridge](../outputs/evaluation/reservation_scope_20261220/bridge.json).
 
