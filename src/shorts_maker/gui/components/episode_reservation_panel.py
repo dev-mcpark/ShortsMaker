@@ -2,11 +2,12 @@
 
 import sqlite3
 from collections import Counter
+from functools import partial
 
 from nicegui import run, ui
 
 from shorts_maker.gui.components.common.safe_ui import safe_refresh
-from shorts_maker.services.operating_budget import episode_reservation_csv
+from shorts_maker.services.operating_budget import archived_episode_reservation_snapshot, episode_reservation_csv
 
 
 GOOGLE_STATUS = {
@@ -95,3 +96,25 @@ def render_episode_reservation_panel(read_snapshot, *, archived: bool = False):
             'min-h-[44px]').bind_enabled_from(loading, 'value', lambda value: not value)
         details()
     return refresh
+
+
+def render_archived_reservation_browser(manager, runs):
+    available = {str(index): run for index, run in enumerate(runs)
+                 if run.get('archived_reservation_sha256') and type(run.get('run_count')) is int}
+    if not available:
+        return
+
+    @ui.refreshable
+    def selected():
+        if run := available.get(choice.value):
+            render_episode_reservation_panel(partial(
+                archived_episode_reservation_snapshot, manager, run['schedule_id'], run['run_count'],
+                expected_run_sha256=run['archived_reservation_sha256']), archived=True)
+
+    with ui.column().classes('w-full px-4 gap-2'):
+        choice = ui.select(
+            {key: f'{run["name"]} · 회차 {run["run_count"]} · {run.get("scheduled_for") or run.get("last_run", "")}'
+             for key, run in available.items()},
+            label='지난 회차 예약 내역 검색', with_input=True, on_change=lambda _: safe_refresh(selected),
+        ).props('outlined dark clearable').classes('w-full')
+        selected()

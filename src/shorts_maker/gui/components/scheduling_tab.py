@@ -11,6 +11,7 @@ from shorts_maker.gui.components.common.safe_ui import safe_notify, safe_refresh
 from shorts_maker.gui.components.common.card_header import card_with_header
 from shorts_maker.gui.components.common.media_preview import media_sources
 from shorts_maker.gui.components.common.source_access import load_source_catalog
+from shorts_maker.gui.components.episode_reservation_panel import render_archived_reservation_browser
 from shorts_maker.gui.components.operator_panel import render_operator_panel
 from shorts_maker.gui.components.review_continuation import (
     render_archived_review_browser, render_attached_video_preview, render_review_acceptance, render_review_continuation,
@@ -578,6 +579,7 @@ def render_scheduling_tab(
                     render_script_history_browser(state, schedule_manager, run_schedules)
                     render_archived_review_browser(state, schedule_manager, run_schedules,
                                                    lambda: (safe_refresh(schedule_list), safe_refresh(history_list)))
+                    render_archived_reservation_browser(schedule_manager, run_schedules)
                     with ui.scroll_area().classes('h-[25vh]'):
                         with ui.element('div').classes('p-4 space-y-2'):
                             for schedule in run_schedules[:10]:

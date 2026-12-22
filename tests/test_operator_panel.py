@@ -271,6 +271,36 @@ class OperatorPanelTests(IsolatedAsyncioTestCase):
             self.assertIn(label, text)
         self.assertEqual(self.manager.filename.read_bytes(), before)
 
+    async def test_failed_archived_run_can_export_its_own_reservations_from_history(self):
+        with patch.dict(os.environ, {'SHORTSMAKER_EPISODE_ID': self.episode['id']}):
+            tagged = openai_budget.reserve_openai_speech('tts-1', '가' * 200)
+        with patch.dict(os.environ, {'SHORTSMAKER_EPISODE_ID': ''}):
+            openai_budget.reserve_openai_speech('tts-1', '가' * 400)
+        previous = {
+            'run_count': self.schedule['run_count'], 'last_episode_id': self.episode['id'],
+            'last_result': 'planning_failed', 'last_run': '2026-12-09T10:07:00',
+        }
+        self.schedule = self.manager.update_schedule(self.schedule['id'], {
+            'run_history': [previous], 'run_count': previous['run_count'] + 1, 'last_episode_id': None,
+        })
+        protected = [self.manager.filename, episode_path(self.episode['id']), openai_budget._database_path()]
+        before = [path.read_bytes() for path in protected]
+        with self.client, ui.column() as root, patch.object(scheduling_tab, 'schedule_manager', self.manager), patch.object(
+                scheduling_tab, 'load_source_catalog', return_value=(object(), {})), patch.object(ui, 'timer'):
+            scheduling_tab.render_scheduling_tab(self.state)
+        picker = next(e for e in root.descendants() if e._props.get('label') == '지난 회차 예약 내역 검색')
+        self.assertEqual(len(picker.options), 1)
+        with self.client:
+            picker.set_value(next(iter(picker.options)))
+            await asyncio.sleep(0)
+            await self.click_and_wait('예약 내역 조회', 'refresh')
+            with patch('nicegui.ui.download.content') as download:
+                self.click('비용 대조용 요청 CSV 내려받기')
+        blob, _ = download.call_args.args
+        rows = list(csv.DictReader(io.StringIO(blob.decode('utf-8-sig'))))
+        self.assertEqual([(row['local_request_id'], row['scope']) for row in rows], [(tagged, 'this_episode')])
+        self.assertEqual([path.read_bytes() for path in protected], before)
+
     async def test_attached_upload_and_paused_next_slot_are_visible_on_the_schedule_card(self):
         self.manager.update_schedule(self.schedule['id'], {
             'frequency': 'Every Week', 'first_run_at': '2026-12-02T10:06:00',

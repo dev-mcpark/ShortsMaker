@@ -108,10 +108,10 @@ def episode_reservation_snapshot(manager, expected_schedule: dict) -> dict:
 
 def archived_episode_reservation_snapshot(manager, schedule_id: str, run_count: int, *, expected_run_sha256: str) -> dict:
     """Use tagged requests only. The conservative active-run delta grows after archival."""
-    run = manager.archived_review_record(schedule_id, run_count, expected_run_sha256=expected_run_sha256)
+    run = manager.archived_run_record(schedule_id, run_count, expected_run_sha256=expected_run_sha256)
     record = load_episode(run.get('last_episode_id'), {'id': schedule_id, 'run_count': run_count})
     snapshot = _reservation_snapshot(record, tagged_only=True)
-    manager.archived_review_record(schedule_id, run_count, expected_run_sha256=expected_run_sha256)
+    manager.archived_run_record(schedule_id, run_count, expected_run_sha256=expected_run_sha256)
     return snapshot
 
 

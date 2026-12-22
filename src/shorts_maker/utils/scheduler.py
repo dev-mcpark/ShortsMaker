@@ -683,7 +683,7 @@ class ScheduleManager:
         return {'video_path': str(video), 'video_sha256': video_hash, 'youtube_id': video_id}
 
     @staticmethod
-    def _archived_review(schedule, run_count: int, expected_run_sha256: str) -> tuple[int, dict]:
+    def _archived_run(schedule, run_count: int, expected_run_sha256: str) -> tuple[int, dict]:
         from shorts_maker.services.operating_status import schedule_sha256
 
         if (not schedule or type(run_count) is not int or type(schedule.get('run_count')) is not int
@@ -693,7 +693,11 @@ class ScheduleManager:
                    if type(run.get('run_count')) is int and run['run_count'] == run_count]
         if len(matches) != 1 or schedule_sha256(matches[0][1]) != expected_run_sha256:
             raise ValueError('이전 회차 기록이 변경됐습니다. 실행 이력을 다시 열어 주세요.')
-        index, run = matches[0]
+        return matches[0]
+
+    @classmethod
+    def _archived_review(cls, schedule, run_count: int, expected_run_sha256: str) -> tuple[int, dict]:
+        index, run = cls._archived_run(schedule, run_count, expected_run_sha256)
         if (run.get('last_result') not in {'private_review_deferred', 'private_review_accepted'}
                 or not all(isinstance(run.get(key), str) and run[key]
                            for key in ('last_video_path', 'last_video_sha256', 'last_youtube_id'))):
@@ -715,6 +719,10 @@ class ScheduleManager:
 
     def archived_review_record(self, schedule_id: str, run_count: int, *, expected_run_sha256: str) -> dict:
         _, run = self._archived_review(self.get_schedule(schedule_id), run_count, expected_run_sha256)
+        return run
+
+    def archived_run_record(self, schedule_id: str, run_count: int, *, expected_run_sha256: str) -> dict:
+        _, run = self._archived_run(self.get_schedule(schedule_id), run_count, expected_run_sha256)
         return run
 
     def accept_archived_video(self, schedule_id: str, run_count: int, *, expected_run_sha256: str) -> Dict[str, Any]:
@@ -841,12 +849,15 @@ class ScheduleManager:
 
         history = []
         for schedule in self.load_schedules():
-            runs = [
-                {**run, 'archived_review_sha256': schedule_sha256(run)}
-                if run.get('last_result') in {'private_review_deferred', 'private_review_accepted'}
-                and run.get('last_youtube_id') and run.get('last_video_path') else run
-                for run in schedule.get('run_history', [])
-            ]
+            runs = []
+            for run in schedule.get('run_history', []):
+                entry = dict(run)
+                if (run.get('last_result') in {'private_review_deferred', 'private_review_accepted'}
+                        and run.get('last_youtube_id') and run.get('last_video_path')):
+                    entry['archived_review_sha256'] = schedule_sha256(run)
+                elif schedule.get('review_operator') == 'agent' and run.get('last_episode_id'):
+                    entry['archived_reservation_sha256'] = schedule_sha256(run)
+                runs.append(entry)
             if schedule.get('last_run'):
                 runs.append({key: schedule[key] for key in _RUN_FIELDS if key in schedule})
             history.extend({**run, 'schedule_id': schedule['id'], 'name': schedule['name']}

@@ -1,6 +1,6 @@
 # Current status
 
-Updated: 2026-12-21. This file owns the active milestone and known limits. Code and tests remain the final evidence.
+Updated: 2026-12-22. This file owns the active milestone and known limits. Code and tests remain the final evidence.
 
 ## Goal and milestones
 
@@ -46,6 +46,8 @@ The November 18 slot produced the Namdaemun review copy, which the owner publish
 | 5. Sustainable publishing and iterative development | First scheduled copy needs improvement after owner review; chat-model comparison/access and billed allocation open; no accepted recurring series | Meet the initial product and operational acceptance above: a usable deployed app and three consecutive accepted private-upload cycles within approved budgets, with evidence-based improvements, verification, and shared handoff after each cycle. Code repairs are allowed and tracked. Continue recurring operations after setup validation. |
 
 ## Current evidence and limits
+
+- **2026-12-22 keep reservation details accessible for archived planning stops.** Studio's archived reservation controls required a saved video review. The December 9 planning stop already had a bound episode and no review video. The new picker in Execution History opens the same read-only reservation panel and CSV for archived runs of this kind. The actual December 9 read returned six tagged OpenAI reservations totaling **$0.171507**. The selected run and exact episode own that total. Provider charges remain open for reconciliation. All 897 offline tests passed. The native regression checks the failed-run selector and export with a tagged request and an unrelated request. Existing archived-video tests cover review identity and rejection of a stale reservation lookup.
 
 - **2026-12-21 open saved work drafts from a planning stop.** The December 19 model response with an unsupported soundtrack mood is present as an unapplied draft on disk. The planning error showed its suffix, while the draft panel could still contain the list from before the response was saved. The error card now opens and refreshes the draft list in one action. All 896 offline tests passed. The native Studio regression saves a draft after rendering the page, then verifies that the refreshed list includes it and the current edited text and video selection are preserved. Opening the list leaves draft selection and restoration explicit. The independent queue still lists December 23 at 10:06 KST.
 
