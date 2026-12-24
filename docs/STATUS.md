@@ -1,6 +1,6 @@
 # Current status
 
-Updated: 2026-12-23. This file owns the active milestone and known limits. Code and tests remain the final evidence.
+Updated: 2026-12-24. This file owns the active milestone and known limits. Code and tests remain the final evidence.
 
 ## Goal and milestones
 
@@ -47,7 +47,11 @@ The November 18 slot produced the Namdaemun review copy, which the owner publish
 
 ## Current evidence and limits
 
-- **2026-12-23 weekly handoff reached the queue and is waiting for YouTube reconnection.** The queue host registered the December 23 10:06 KST slot and set run 6 to `operator_pending` at 10:06:23 KST. Studio and the independent queue were running. The saved noninteractive upload check returned `refresh_rejected`. No planning episode was opened and no production, new reservations or upload started. The December read-only ledger check returned ₩5,444 and $0.294274 of monthly room. After the existing same-account upload connection is confirmed, resume this pending run under the smaller month and episode ceilings. The no-cost [topic preflight](../outputs/evaluation/weekly_topic_preflight_20261223/brief.md) compares two sources and keeps the documented Hangang sledding delay as a candidate with a muted two-shot storyboard. It has no paid script verdict.
+- **2026-12-24 saved YouTube authentication and resumed the December 23 episode.** The owner completed the same upload-only connection. The Studio connection panel showed saved authentication ready, and the noninteractive uploader check agreed. Publishing still showed an unconditional instruction to connect the account. Publishing now points to the actual connection status panel, and the OAuth return page directs the owner back to Studio to verify the saved result. The installed SDK shows the return page before exchanging the token. The connection scope and production checks are unchanged. All 898 offline tests passed. The operating process remained in place while the current episode was open.
+
+  Studio planned the sourced Hangang sledding story in the original queued episode, with three OpenAI requests reserving **$0.084822**. The saved original repeated a static slope and calendar. In the Studio workspace the revised storyboard makes the question and answer visible in the same slope composition, and the normal revision action preserves the original. This is an editorial review of the plan, separate from verifying the generated footage or uploading a finished cut.
+
+- **2026-12-23 weekly handoff reached the queue before YouTube reconnection.** The queue host registered the December 23 10:06 KST slot and set run 6 to `operator_pending` at 10:06:23 KST. Studio and the independent queue were running. The saved noninteractive upload check returned `refresh_rejected`. No planning episode was opened and no production, new reservations or upload started. The December read-only ledger check returned ₩5,444 and $0.294274 of monthly room. After the existing same-account upload connection is confirmed, resume this pending run under the smaller month and episode ceilings. The no-cost [topic preflight](../outputs/evaluation/weekly_topic_preflight_20261223/brief.md) compares two sources and keeps the documented Hangang sledding delay as a candidate with a muted two-shot storyboard. It has no paid script verdict.
 
 - **2026-12-22 keep reservation details accessible for archived planning stops.** Studio's archived reservation controls required a saved video review. The December 9 planning stop already had a bound episode and no review video. The new picker in Execution History opens the same read-only reservation panel and CSV for archived runs of this kind. The actual December 9 read returned six tagged OpenAI reservations totaling **$0.171507**. The selected run and exact episode own that total. Provider charges remain open for reconciliation. All 897 offline tests passed. The native regression checks the failed-run selector and export with a tagged request and an unrelated request. Existing archived-video tests cover review identity and rejection of a stale reservation lookup.
 

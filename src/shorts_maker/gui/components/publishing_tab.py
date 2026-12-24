@@ -516,6 +516,6 @@ def render_publishing_tab(state: 'AppState') -> None:
                 ui.label('업로드 확인 사항').classes('text-sm font-bold text-blue-300')
 
             with ui.column().classes('gap-2'):
-                ui.label('• YouTube 계정 연결이 필요합니다.').classes('text-xs text-gray-400')
+                ui.label('• 계정 상태는 위의 YouTube 업로드 연결에서 확인하세요.').classes('text-xs text-gray-400')
                 ui.label('• 완성본과 제목·설명·출처·AI 사용 공개 선택을 확인하세요.').classes('text-xs text-gray-400')
                 ui.label('• 업로드는 비공개입니다. 공개 전환은 YouTube Studio에서 직접 결정하세요.').classes('text-xs text-gray-400')

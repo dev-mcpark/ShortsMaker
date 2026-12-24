@@ -142,6 +142,8 @@ class TokenSafetyTests(TestCase):
         def local_server(**options):
             self.assertEqual(options, {
                 'port': 0, 'timeout_seconds': 300, 'authorization_prompt_message': None, 'open_browser': False,
+                'success_message': 'Google 로그인 응답을 받았습니다. 이 탭은 닫아도 됩니다. '
+                                   'ShortsMaker Studio로 돌아가 저장 인증 결과를 확인하세요.',
             })
             self.assertEqual(flow.authorization_url(), (URL, 'original-state'))
             return creds

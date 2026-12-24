@@ -158,7 +158,13 @@ class YouTubeUploader:
                 options = {'port': 0, 'timeout_seconds': AUTH_TIMEOUT_SECONDS}
                 if on_authorization_url:
                     # Studio displays the link so the owner can choose a supported browser.
-                    options.update(open_browser=False, authorization_prompt_message=None)
+                    options.update(
+                        open_browser=False,
+                        authorization_prompt_message=None,
+                        # The SDK sends this page before exchanging and saving the token.
+                        success_message='Google 로그인 응답을 받았습니다. 이 탭은 닫아도 됩니다. '
+                                        'ShortsMaker Studio로 돌아가 저장 인증 결과를 확인하세요.',
+                    )
                 creds = flow.run_local_server(**options)
 
             if not creds or not _credentials_allow_upload(creds):

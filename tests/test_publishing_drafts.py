@@ -152,6 +152,15 @@ class PublishingDraftUiTests(IsolatedAsyncioTestCase):
         await asyncio.sleep(0)
         await asyncio.sleep(0)
 
+    async def test_upload_help_does_not_claim_a_ready_account_needs_reconnecting(self):
+        ready = '저장 인증 준비 완료 · 실제 업로드 시 권한을 다시 확인합니다.'
+        self.state.get_youtube_connection().message = ready
+        root = self.render()
+        labels = {getattr(widget, 'text', '') for widget in root.descendants()}
+        self.assertIn(ready, labels)
+        self.assertIn('• 계정 상태는 위의 YouTube 업로드 연결에서 확인하세요.', labels)
+        self.assertNotIn('• YouTube 계정 연결이 필요합니다.', labels)
+
     async def test_save_new_session_restore_and_backup_preserve_video_and_upload_records(self):
         root = self.render()
         with self.client:
